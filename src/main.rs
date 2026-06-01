@@ -1,9 +1,11 @@
-use bitcoin::{OutPoint, Txid};
+use bitcoin::{OutPoint, Transaction, Txid};
 use pathfinder::blockchain::{BlockchainDataSource, CachingDataSource, EsploraClient, Result};
 use std::{
     str::FromStr,
     time::{Duration, Instant},
 };
+
+use pathfinder::tracer::tracing_engine;
 
 async fn test_cache() -> Result<()> {
     let txid =
@@ -70,5 +72,9 @@ async fn test_cache() -> Result<()> {
 #[tokio::main]
 async fn main() -> () {
     // Caching test:
-    test_cache().await.expect("Should panic if test fails")
+    // test_cache().await.expect("Should panic if test fails")
+    // Tracer test:
+    let txid =
+        Txid::from_str("5dd816e44e38e5a0698af0d6873299723391fe522001ad3a63df1b33a2fab073").unwrap();
+    let trace = tracing_engine(txid, 1).await;
 }
