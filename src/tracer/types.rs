@@ -2,7 +2,7 @@
 //! Core data types for UTXO tracing Engine
 //!
 //! This module defines the structues returned by the tracer and used internally
-//! to representg traced transactions graphs, terminal endpoints and stats.
+//! to represent traced transactions graphs, terminal endpoints and stats.
 use serde::Serialize;
 use std::collections::HashMap;
 
@@ -46,7 +46,7 @@ pub struct TransactionNode {
 
 /// an output within a traced tx
 ///
-/// Represents a singel output and whether or how it was spent in the trace
+/// Represents a single output and whether or how it was spent in the trace
 ///
 /// # Fields
 ///
@@ -89,9 +89,9 @@ pub enum TerminalReason {
     Unspent,
     /// Reached max trace depth limit
     MaxDepthReached,
-    /// Output value below min threshold
+    /// Output value below min value threshold
     BelowMinValue,
-    /// Output spent to identified excchange address
+    /// Output spent to identified exchange address
     Exchange(String),
     /// Output spent to identified coin mixer
     Mixer(String),

@@ -5,12 +5,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub async fn mempool_esplora(_outpoint: OutPoint) -> Result<Option<bitcoin::Transaction>> {
-    todo!()
-}
-
-#[tokio::main]
-async fn main() -> Result<()> {
+async fn test_cache() -> Result<()> {
     let txid =
         Txid::from_str("15e10745f15593a899cef391191bdd3d7c12412cc4696b7bcb669d0feadc8521").unwrap();
 
@@ -70,4 +65,10 @@ async fn main() -> Result<()> {
     println!("Re-fetched: {} ms", now.elapsed().as_millis());
 
     Ok(())
+}
+
+#[tokio::main]
+async fn main() -> () {
+    // Caching test:
+    test_cache().await.expect("Should panic if test fails")
 }

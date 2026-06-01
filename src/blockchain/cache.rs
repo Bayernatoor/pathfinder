@@ -19,8 +19,8 @@ use tokio::time::Instant;
 ///
 /// # Fields
 ///
-/// * `Transaction(Txid)` - Direct Transaction lookup with
-/// * `Spending(OutPoint)` - Spending Tx lookup by outpoint (which tx spent this output?)
+/// * `Transaction(Txid)` - Direct Transaction lookup
+/// * `Spending(OutPoint)` - Spending Tx lookup by outpoint (which tx spent this output)
 #[derive(PartialEq, Eq, Hash, Debug, Clone)]
 pub enum CacheKey {
     Transaction(Txid),
@@ -102,11 +102,13 @@ impl<C: BlockchainDataSource + std::marker::Sync> BlockchainDataSource for Cachi
         // Store the fetched Tx into cache (write lock)
         {
             let mut cache = self.cache.write().unwrap();
-            let entry = CachedEntry {
-                transaction: tx.clone(),
-                inserted_at: Instant::now(),
-            };
-            cache.insert(key, entry);
+            cache.insert(
+                key,
+                CachedEntry {
+                    transaction: tx.clone(),
+                    inserted_at: Instant::now(),
+                },
+            );
         }
 
         Ok(tx)

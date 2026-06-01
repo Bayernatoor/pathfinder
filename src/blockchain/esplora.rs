@@ -201,7 +201,7 @@ mod tests {
 
     /// Uses real network and could fail for many reasons. Will improve in the future.
     #[tokio::test]
-    #[ignore] // Hits real API, don't want this running in CI yet.
+    // #[ignore] // Hits real API, don't want this running in CI yet.
     async fn test_esplora_outspend() {
         let client = EsploraClient::new("https://mempool.space/api".to_string());
 
