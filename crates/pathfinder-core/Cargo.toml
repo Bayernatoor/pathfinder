@@ -1,0 +1,21 @@
+[package]
+name = "pathfinder-core"
+description = "Pure-Rust Bitcoin privacy audit, exact Boltzmann entropy, offline PSBT pre-flight, and BIP-329 consolidation planner (native + wasm32)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+async-trait.workspace = true
+bitcoin.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+bitcoin = { workspace = true, features = ["secp-lowmemory"] }
