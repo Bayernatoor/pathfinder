@@ -12,7 +12,7 @@ pub fn audit_report_to_json(report: &AuditReport) -> Result<String, serde_json::
     serde_json::to_string_pretty(report)
 }
 
-/// Export an [`AuditReport`]'s findings as RFC-4180 CSV with hardened spreadsheet
+/// Export an [`AuditReport`]'s findings as RFC-4180 CSV with spreadsheet
 /// formula neutralization and explicit false-positive caveats.
 #[must_use]
 pub fn audit_findings_to_csv(report: &AuditReport) -> String {

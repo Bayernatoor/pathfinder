@@ -4,33 +4,28 @@ Sovereign-first, pure-Rust Bitcoin transaction privacy auditor, exact integer Bo
 engine, offline BIP-174 PSBT pre-flight safety checker, and BIP-329 UTXO consolidation planner.
 Rust workspace, edition 2024. `Bayernatoor/pathfinder`, active development branch `v2-groundwork`.
 
+This repository is intended to be a public, senior-level library and standalone node application
+that external users and wallet authors can integrate directly.
+
 House rules: `~/programming/AGENTS.md`. User-facing summary: `README.md`.
 
-## Current State
+## Engineering & Craft Standards
 
-- **Milestone 1 + 1.1 Hardening (`crates/pathfinder-core`) — implemented & verified:**
-  - Pure, deterministic, zero-network Rust (`#![forbid(unsafe_code)]`, zero `std::time::Instant`,
-    zero `unwrap_used` / `expect_used` / `panic` in library code).
-  - Compiles cleanly on native targets and `wasm32-unknown-unknown` (with `secp-lowmemory` on WASM).
-  - Cross-checked by a 600-case deterministic brute-force Boltzmann verifier and adversarial
-    regression suite in `crates/pathfinder-core/tests/adversarial_suite.rs`.
-- **Next milestones (planned):**
-  - Milestone 2: `crates/pathfinder-net` (Bitcoin Core RPC, Electrs/Fulcrum, Esplora, Composite,
-    and `CachingDataSource` decorator) + `crates/pathfinder-graph` (multi-hop BFS/ancestry graph).
-  - Milestone 3: `crates/pathfinder-cli` (human-first & `--json`/`--csv`/`--dot` CLI).
-  - Milestone 4: `crates/pathfinder-wasm` + sovereign web UI.
-
-## Verification Gates
-
-Toolchain is pinned in `rust-toolchain.toml` (`1.97.1`, `rustfmt`, `clippy`, `wasm32-unknown-unknown`).
-CI (`.github/workflows/ci.yml`) runs every command below — run all of them before staging or pushing:
-
-    cargo fmt --all -- --check
-    cargo clippy --workspace --all-targets -- -D warnings
-    cargo clippy -p pathfinder-core --target wasm32-unknown-unknown -- -D warnings
-    cargo build -p pathfinder-core --target wasm32-unknown-unknown
-    RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
-    cargo test --workspace
+1. **Comments explain *why*, never *how* or temporary history.** Let clear Rust code carry the
+   *how*. Comments document consensus rules, threat models, mathematical proofs, and subtle
+   invariants that protect future maintainers. Never leave internal review IDs, milestone labels,
+   or "previously did X" history in code comments, test names, or public docs unless a historical
+   CVE/BIP reference prevents a real regression (e.g., CVE-2020-14199, BIP-174, BOLT #3).
+2. **Helpful, high-signal commit messages.** Use conventional subjects with concise, structured
+   bodies explaining *what* changed and *why*—focused on architectural decisions, invariants, and
+   user-visible behavior rather than noisy file-by-file diffs.
+3. **Public-grade documentation and agent runbooks.** Every public item in library crates must
+   carry accurate rustdoc (`RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps`). Keep
+   `README.md`, `AGENTS.md`, and future operational runbooks synchronized with shipped reality.
+4. **Senior-level Rust & Bitcoin discipline.** `#![forbid(unsafe_code)]`, zero panics (`unwrap`,
+   `expect`, `panic`, `todo!`) in library code, exact integer satoshi/combinatorial arithmetic,
+   deterministic native + `wasm32-unknown-unknown` parity, and adversarial property/regression
+   tests for every security or privacy boundary.
 
 ## Workspace Layout
 
@@ -45,6 +40,22 @@ CI (`.github/workflows/ci.yml`) runs every command below — run all of them bef
       export.rs       JSON, formula-safe CSV (with caveats), and exact-integer Graphviz DOT
     crates/pathfinder-core/tests/
       adversarial_suite.rs   Adversarial regression tests + 600-case brute-force Boltzmann verifier
+
+Planned crates: `pathfinder-net` (Bitcoin Core RPC, Electrs/Fulcrum, Esplora, Composite, and
+`CachingDataSource` decorator), `pathfinder-graph` (multi-hop UTXO ancestry/outspend graph),
+`pathfinder-cli` (human-first + `--json`/`--csv`/`--dot`), and `pathfinder-wasm` + node web UI.
+
+## Verification Gates
+
+Toolchain is pinned in `rust-toolchain.toml` (`1.97.1`, `rustfmt`, `clippy`, `wasm32-unknown-unknown`).
+CI (`.github/workflows/ci.yml`) runs every command below — run all of them before staging or pushing:
+
+    cargo fmt --all -- --check
+    cargo clippy --workspace --all-targets -- -D warnings
+    cargo clippy -p pathfinder-core --target wasm32-unknown-unknown -- -D warnings
+    cargo build -p pathfinder-core --target wasm32-unknown-unknown
+    RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
+    cargo test --workspace
 
 ## Design Invariants Worth Preserving
 

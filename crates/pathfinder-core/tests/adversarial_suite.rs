@@ -1,5 +1,5 @@
-//! Comprehensive adversarial regression suite and brute-force Boltzmann verifier
-//! for `pathfinder-core` Milestone 1.1.
+//! Adversarial regression suite and deterministic brute-force Boltzmann verifier
+//! for `pathfinder-core`.
 
 #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
 
@@ -364,11 +364,11 @@ fn brute_force_boltzmann_matches_solver_on_600_random_txs() {
 }
 
 // ============================================================================
-// 2. P0 False-Privacy Regression Tests (CoinJoin, PayJoin, UIH2, Stonewall)
+// 2. False-Privacy Regression Tests (CoinJoin, PayJoin, UIH2, Stonewall)
 // ============================================================================
 
 #[test]
-fn p0_1_whirlpool_tx0_exchange_batch_and_zero_entropy_5x5_are_not_coinjoins() {
+fn coinjoin_rejects_whirlpool_tx0_and_zero_entropy_5x5_splits() {
     // A. Whirlpool Tx0: 2 inputs -> 5 equal premix outputs + toxic change (single owner!)
     let tx0 = make_confirmed_tx(
         &[
@@ -474,7 +474,7 @@ fn p0_1_whirlpool_tx0_exchange_batch_and_zero_entropy_5x5_are_not_coinjoins() {
 }
 
 #[test]
-fn p0_2_p2a_cpfp_and_dust_sweep_are_not_payjoins_and_same_script_payjoin_stays_advisory() {
+fn payjoin_excludes_p2a_cpfp_and_dust_sweeps_and_stays_advisory() {
     // A. 2-output P2A CPFP fee bump: 240-sat P2A + 100k P2WPKH -> [60k, 39k]
     let cpfp = make_confirmed_tx(
         &[
@@ -614,7 +614,7 @@ fn p0_2_p2a_cpfp_and_dust_sweep_are_not_payjoins_and_same_script_payjoin_stays_a
 }
 
 #[test]
-fn p0_4_stonewall_rejects_deterministic_equal_outputs_and_accepts_true_stonewall() {
+fn stonewall_rejects_deterministic_equal_outputs_and_accepts_true_stonewall() {
     // Adversarial counterexample: [200k, 400k] -> [100k, 100k, 150k, 249k]
     // Has positive entropy (N = 2), YET L[0][0] == L[0][1] == 1.0 (deterministic)!
     let fake_sw = make_confirmed_tx(
@@ -693,7 +693,7 @@ fn p0_4_stonewall_rejects_deterministic_equal_outputs_and_accepts_true_stonewall
 }
 
 #[test]
-fn p0_5_full_audit_report_json_round_trips_large_u128_coinjoin() {
+fn audit_report_json_round_trips_large_u128_coinjoin() {
     // 18x18 equal CoinJoin has combinations > 2^53 (exceeds JS Number.MAX_SAFE_INTEGER)
     let ins: Vec<_> = (1..=18u8)
         .map(|i| {
@@ -718,11 +718,11 @@ fn p0_5_full_audit_report_json_round_trips_large_u128_coinjoin() {
 }
 
 // ============================================================================
-// 3. P1 Heuristic Accuracy Tests (DER r_len, nSequence=0, BOLT #3, OP_FALSE OP_RETURN, ANYONECANPAY)
+// 3. Heuristic Accuracy Tests (DER r_len, nSequence=0, BOLT #3, OP_FALSE OP_RETURN, ANYONECANPAY)
 // ============================================================================
 
 #[test]
-fn p1_der_high_r_with_short_s_detected_and_anyonecanpay_breaks_cioh() {
+fn der_high_r_with_short_s_detected_and_anyonecanpay_breaks_cioh() {
     // DER sig with r_len = 33 (HIGH-R) and s_len = 31 -> total length 71 bytes!
     // Must STILL detect `low_r_grinding == Some(false)` AND extract SIGHASH_ANYONECANPAY (0x81).
     let sig = build_der_sig(33, 31, 0x81);
@@ -751,7 +751,7 @@ fn p1_der_high_r_with_short_s_detected_and_anyonecanpay_breaks_cioh() {
 }
 
 #[test]
-fn p1_bolt3_commitment_op_false_op_return_and_round_amount_z_change() {
+fn bolt3_commitment_op_false_op_return_and_round_amount_z_change() {
     // BOLT #3 commitment tx: locktime 0x20001234, sequence 0x80005678, 330-sat P2WSH anchor
     let bolt3 = make_confirmed_tx(
         &[(
@@ -810,11 +810,11 @@ fn p1_bolt3_commitment_op_false_op_return_and_round_amount_z_change() {
 }
 
 // ============================================================================
-// 4. P0-8 & P0-9 Adversarial PSBT Safety & Verification Tests
+// 4. PSBT Pre-Flight Safety & Cryptographic Change Verification Tests
 // ============================================================================
 
 #[test]
-fn p0_8_psbt_rejects_legacy_without_non_witness_utxo_negative_fee_and_duplicate_outpoints() {
+fn psbt_rejects_legacy_without_non_witness_utxo_negative_fee_and_duplicate_outpoints() {
     // 1. Legacy P2PKH with witness_utxo only -> REJECTED per BIP-174
     let unsigned_legacy = Transaction {
         version: Version::TWO,
@@ -914,7 +914,7 @@ fn p0_8_psbt_rejects_legacy_without_non_witness_utxo_negative_fee_and_duplicate_
 }
 
 #[test]
-fn p0_8_psbt_detects_spoofed_change_cve_sighash_none_and_multisig_witness_script() {
+fn psbt_detects_spoofed_change_cve_2020_14199_sighash_none_and_multisig_witness_script() {
     let secp = Secp256k1::new();
     let sk_real = SecretKey::from_slice(&[0x11; 32]).expect("sk");
     let pk_real = PublicKey::from_secret_key(&secp, &sk_real);
@@ -1014,11 +1014,11 @@ fn p0_8_psbt_detects_spoofed_change_cve_sighash_none_and_multisig_witness_script
 }
 
 // ============================================================================
-// 5. P0-6 & P0-7 Adversarial Planner & Exporter Tests
+// 5. BIP-329 Consolidation Planner & Exporter Tests
 // ============================================================================
 
 #[test]
-fn p0_6_whirlpool_postmix_utxos_stay_separate_islands_and_trigger_coinjoin_crossing() {
+fn whirlpool_postmix_utxos_stay_separate_islands_and_trigger_coinjoin_crossing() {
     // 5 Whirlpool postmix outputs with the SAME label ("Postmix") and even same CoinJoin txid
     // MUST stay 5 separate privacy islands and trigger `coinjoin + coinjoin` crossing!
     let cj_txid = Txid::from_byte_array([0x77; 32]);
@@ -1071,7 +1071,7 @@ fn p0_6_whirlpool_postmix_utxos_stay_separate_islands_and_trigger_coinjoin_cross
 }
 
 #[test]
-fn p0_7_tag_aliases_dust_savings_cap_op_return_rejection_and_exports() {
+fn planner_tag_aliases_value_capped_savings_op_return_rejection_and_exports() {
     let op1 = OutPoint {
         txid: Txid::from_byte_array([0x81; 32]),
         vout: 0,

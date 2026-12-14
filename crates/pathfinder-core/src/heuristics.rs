@@ -592,8 +592,9 @@ fn detect_stonewall(
         .filter_map(|&(i, v, _)| (v == denom).then_some(i))
         .collect();
 
-    // P0-4: Verify in Boltzmann that BOTH equal outputs are genuinely ambiguous (no input
-    // links deterministically to either equal output with probability 1.0).
+    // Verify in Boltzmann that BOTH equal outputs are genuinely ambiguous (no input
+    // links deterministically to either equal output with probability 1.0); positive
+    // transaction entropy alone is insufficient when the equal pair stays pinned to one input.
     let BoltzmannOutcome::Computed(res) = boltzmann else {
         return None;
     };
