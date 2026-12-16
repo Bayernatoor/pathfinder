@@ -40,18 +40,33 @@ House rules: `~/programming/AGENTS.md`. User-facing summary: `README.md`.
       export.rs       JSON, formula-safe CSV (with caveats), and exact-integer Graphviz DOT
     crates/pathfinder-core/tests/
       adversarial_suite.rs   Adversarial regression tests + 600-case brute-force Boltzmann verifier
+    crates/pathfinder-net/src/
+      lib.rs          Public exports for native Tokio data sources and decorators
+      transport.rs    PrivacyTier host classifier, .onion anti-DNS-leak guard, exact BTC->sat parser
+      ratelimit.rs    Async token-bucket rate limiter and RFC 7231 Retry-After parser
+      tls.rs          rustls client config (WebPKI, custom CA PEM, leaf SHA-256 pinning)
+      socks5.rs       Pure-Rust RFC 1928/1929 SOCKS5 CONNECT dialer (ATYP=0x03 remote DNS)
+      bitcoin_rpc.rs  Bitcoin Core JSON-RPC 2.0 client (verbosity-2 + fallback, .cookie reload, batch)
+      electrum.rs     Electrum 1.4 client (Electrs/Fulcrum over TCP/TLS/SOCKS5, listunspent fast-path)
+      esplora.rs      Esplora / mempool.space REST client (txid verification, pagination, 429 handling)
+      composite.rs    Capability-routing CompositeDataSource<P, S> with anti-leak fallback policy
+      cache.rs        Reorg-safe, byte-bounded two-tier LRU + cancellation-safe singleflight decorator
+    crates/pathfinder-net/tests/
+      mock_backends.rs       100% offline loopback mock HTTP/JSON-RPC/Electrum/TLS/SOCKS5 suite
 
-Planned crates: `pathfinder-net` (Bitcoin Core RPC, Electrs/Fulcrum, Esplora, Composite, and
-`CachingDataSource` decorator), `pathfinder-graph` (multi-hop UTXO ancestry/outspend graph),
-`pathfinder-cli` (human-first + `--json`/`--csv`/`--dot`), and `pathfinder-wasm` + node web UI.
+Planned crates: `pathfinder-graph` (multi-hop UTXO ancestry/outspend graph), `pathfinder-cli`
+(human-first + `--json`/`--csv`/`--dot`), `pathfinder-wasm`, and `pathfinder-server` + node web UI.
 
 ## Verification Gates
 
 Toolchain is pinned in `rust-toolchain.toml` (`1.97.1`, `rustfmt`, `clippy`, `wasm32-unknown-unknown`).
-CI (`.github/workflows/ci.yml`) runs every command below — run all of them before staging or pushing:
+CI (`.github/workflows/ci.yml`) runs every command below before staging or pushing:
 
     cargo fmt --all -- --check
     cargo clippy --workspace --all-targets -- -D warnings
+    cargo check -p pathfinder-net --no-default-features
+    cargo check -p pathfinder-net --no-default-features --features tls
+    cargo check -p pathfinder-net --no-default-features --features socks
     cargo clippy -p pathfinder-core --target wasm32-unknown-unknown -- -D warnings
     cargo build -p pathfinder-core --target wasm32-unknown-unknown
     RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps

@@ -15,11 +15,20 @@ Built library-first so it can run directly on personal Bitcoin nodes, embed into
   - **Capability- and privacy-tier-aware `BlockchainDataSource` & `LabelProvider` traits** (`source.rs`): structured `BlockchainError`, per-item batch results, bounded script history pagination, and zero `todo!()` panics.
   - **Deterministic JSON (`schema_version = 1`), formula-safe CSV (with caveats), and exact-integer Graphviz DOT exporters** (`export.rs`).
 
+- **`crates/pathfinder-net`** (implemented):
+  - Native Tokio implementations of `BlockchainDataSource` with `#![forbid(unsafe_code)]`, zero panics in library code, default-on `tls` (`rustls` + `ring`, zero OpenSSL) and `socks` (Tor SOCKS5) features, and hard `.onion` anti-DNS-leak guards.
+  - **`BitcoinRpcClient`** (`bitcoin_rpc.rs`): Core JSON-RPC 2.0 with `verbosity = 2` inline prevouts, exact integer BTC-to-satoshi decimal parsing, automatic `verbosity = 1` + batched parent raw-tx + `gettxout` fallback, `.cookie` auto-reload on HTTP `401`, bounded block-header memoization, and native JSON-RPC batching.
+  - **`ElectrumClient`** (`electrum.rs`): Electrum 1.4 client for Electrs, Fulcrum, and ElectrumX over TCP, `rustls` TLS (WebPKI, custom CA PEM, or leaf SHA-256 certificate pinning), and RFC 1928/1929 SOCKS5 (remote DNS + auth); supports verbose + raw-only fallback, `listunspent` fast-path outspend lookup, scan-cap DoS protection, and transparent reconnect.
+  - **`EsploraClient`** (`esplora.rs`): Blockstream Esplora / mempool.space REST client with single-call `/tx/{txid}` reconstruction + `compute_txid()` integrity check, `/outspends`, un-reversed scripthash pagination, token-bucket pacing, and `429 Retry-After` parsing.
+  - **`CompositeDataSource<P, S>`** (`composite.rs`): pairs a primary sovereign node (e.g., Core RPC) with a secondary indexer (e.g., Electrs/Fulcrum), enforcing matching networks, worst-case `PrivacyTier`, merged capabilities, Core-to-Electrum `output_scripts` assist, and anti-leak fallback rules.
+  - **`CachingDataSource<C>`** (`cache.rs`): generic reorg-safe, byte-bounded (default 48 MiB) two-tier LRU decorator (immutable `>= 6`-conf tier vs TTL-governed volatile tier, `unspent_ttl = 0s` default), partial-hit batch splitting, and cancellation-safe singleflight coalescing.
+
 ## Verification
 
 ```bash
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
+cargo check -p pathfinder-net --no-default-features
 cargo clippy -p pathfinder-core --target wasm32-unknown-unknown -- -D warnings
 cargo build -p pathfinder-core --target wasm32-unknown-unknown
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps

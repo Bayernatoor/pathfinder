@@ -21,6 +21,11 @@ jobs:
         run: cargo fmt --all -- --check
       - name: Clippy (native workspace)
         run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Verify pathfinder-net feature matrix
+        run: |
+          cargo check -p pathfinder-net --no-default-features
+          cargo check -p pathfinder-net --no-default-features --features tls
+          cargo check -p pathfinder-net --no-default-features --features socks
       - name: Clippy (wasm32-unknown-unknown)
         run: cargo clippy -p pathfinder-core --target wasm32-unknown-unknown -- -D warnings
       - name: Build WASM artifact (pathfinder-core)
