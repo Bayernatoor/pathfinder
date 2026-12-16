@@ -30,6 +30,14 @@ Built library-first so it can run directly on personal Bitcoin nodes, embed into
   - **`CompositeDataSource<P, S>`** (`composite.rs`): pairs a primary sovereign node (e.g., Core RPC) with a secondary indexer (e.g., Electrs/Fulcrum), enforcing matching networks, worst-case `PrivacyTier`, merged capabilities, Core-to-Electrum `output_scripts` assist, and anti-leak fallback rules.
   - **`CachingDataSource<C>`** (`cache.rs`): generic reorg-safe, byte-bounded (default 48 MiB) two-tier LRU decorator (immutable `>= 6`-conf tier vs TTL-governed volatile tier, `unspent_ttl = 0s` default), partial-hit batch splitting, and cancellation-safe singleflight coalescing.
 
+- **`crates/pathfinder-cli`** (implemented, binary `pathfinder`):
+  - Sovereign-first terminal interface combining `pathfinder-core`, `pathfinder-graph`, and `pathfinder-net` with `#![forbid(unsafe_code)]`, ANSI escape sanitization, `0600` `--out` report files, env-only RPC password hygiene, and automatic `CompositeDataSource` + `CachingDataSource` wiring.
+  - **`pathfinder health`**: probes primary and secondary backends on composite stacks, runs `BitcoinRpcClient::verify_network()`, and prints detected capabilities and stack guidance (`text` / `json`).
+  - **`pathfinder audit`**: online `<TXID>` or offline `--hex` / `--file` (+ `--prevouts`) three-layer transaction privacy audit (`text` / `json` / `csv` / `dot`).
+  - **`pathfinder trace`**: online or offline `--bundle` multi-hop UTXO tracing (`<txid>` or `<txid>:<vout>`) with auto-selected `public_safe()` budgets on `PublicThirdParty` backends, local `--labels` BIP-329 annotation, Ctrl-C partial output (`exit 130`), and `text` / `json` / `csv` / `dot` / `mermaid` (`--collapsed`) exports.
+  - **`pathfinder psbt`**: 100% offline BIP-174 PSBT pre-broadcast safety & privacy audit (file or `-` stdin).
+  - **`pathfinder plan`**: 100% offline BIP-329 on-chain Privacy Islands viewer and what-if UTXO consolidation simulator.
+
 ## Verification
 
 ```bash

@@ -4,6 +4,7 @@ members = [
     "crates/pathfinder-core",
     "crates/pathfinder-graph",
     "crates/pathfinder-net",
+    "crates/pathfinder-cli",
 ]
 
 [workspace.package]

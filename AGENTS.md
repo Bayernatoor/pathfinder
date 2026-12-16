@@ -64,9 +64,16 @@ House rules: `~/programming/AGENTS.md`. User-facing summary: `README.md`.
       cache.rs        Reorg-safe, byte-bounded two-tier LRU + cancellation-safe singleflight decorator
     crates/pathfinder-net/tests/
       mock_backends.rs       100% offline loopback mock HTTP/JSON-RPC/Electrum/TLS/SOCKS5 suite
+    crates/pathfinder-cli/src/
+      main.rs         Binary entry point (`pathfinder`), TTY/NO_COLOR handling, sanitized error exit
+      args.rs         Clap subcommands (`health`, `audit`, `trace`, `psbt`, `plan`), redacted `Debug`
+      backend.rs      Sovereign-first backend factory, auto-Composite, CachingDataSource, env-only RPC pass
+      commands.rs     Subcommand runners, composite health + verify_network, 0600 `--out`, Ctrl-C / EPIPE
+      render.rs       Human-first ANSI renderers with C0/C1/CSI/OSC terminal escape sanitization
+    crates/pathfinder-cli/tests/
+      cli_suite.rs    End-to-end binary tests (offline PSBT/plan/audit/trace + loopback mock RPC)
 
-Planned crates: `pathfinder-cli` (human-first + `--json`/`--csv`/`--dot`), `pathfinder-wasm`,
-and `pathfinder-server` + node web UI.
+Planned crates: `pathfinder-wasm` and `pathfinder-server` + node web UI.
 
 ## Verification Gates
 

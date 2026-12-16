@@ -1,0 +1,30 @@
+[package]
+name = "pathfinder-cli"
+description = "Sovereign-first CLI for Bitcoin transaction privacy auditing, multi-hop UTXO tracing, offline BIP-174 PSBT pre-flight checks, and BIP-329 UTXO consolidation planning"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "pathfinder"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+bitcoin.workspace = true
+clap = { version = "4", features = ["derive", "env"] }
+pathfinder-core = { path = "../pathfinder-core" }
+pathfinder-graph = { path = "../pathfinder-graph" }
+pathfinder-net = { path = "../pathfinder-net" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal"] }
+
+[dev-dependencies]
+tempfile = "3"
+tokio = { version = "1", features = ["net", "io-util", "rt-multi-thread", "macros"] }
