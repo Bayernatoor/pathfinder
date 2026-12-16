@@ -699,6 +699,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "pathfinder-graph"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "bitcoin",
+ "pathfinder-core",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "pathfinder-net"
 version = "0.1.0"
 dependencies = [

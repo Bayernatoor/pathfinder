@@ -15,6 +15,13 @@ Built library-first so it can run directly on personal Bitcoin nodes, embed into
   - **Capability- and privacy-tier-aware `BlockchainDataSource` & `LabelProvider` traits** (`source.rs`): structured `BlockchainError`, per-item batch results, bounded script history pagination, and zero `todo!()` panics.
   - **Deterministic JSON (`schema_version = 1`), formula-safe CSV (with caveats), and exact-integer Graphviz DOT exporters** (`export.rs`).
 
+- **`crates/pathfinder-graph`** (implemented):
+  - Pure, runtime-agnostic bounded UTXO graph tracer (`#![forbid(unsafe_code)]`, zero `tokio`, zero wall-clock dependencies) compiling identically on native targets and `wasm32-unknown-unknown`.
+  - **Batched BFS UTXO tracer** (`tracer.rs`): `TraceSeed::Tx` and `TraceSeed::OutPoint` seeds, `Backward`/`Forward`/`Bidirectional` traversal with Core-only graceful degradation, `public_safe()` and `sovereign_default()` presets, CoinJoin barrier + high-fanout hub stops, txid/outspend integrity verification, missing-prevout and dust-spray `parent_output_count` backfill, and runtime-agnostic `TraceObserver` progress/cancellation.
+  - **Boltzmann-grounded flow lineage** (`flow.rs`): Dijkstra-based `Deterministic` / `Probabilistic` / `AmbiguousBarrier` path classification across hops, entropy barrier isolation, retroactive risk reporting, and strictly local BIP-329 label reachability (zero arbitrary FIFO/LIFO taint percentages).
+  - **CIOH-gated script clustering** (`cluster.rs`): deterministic Union-Find tracking distinct `OutPoint`s (never false-flagging normal spent UTXOs as address reuse), strict CIOH-breaker isolation across CoinJoin/Stonewall/Payjoin/`SIGHASH_ANYONECANPAY`, conservative `CiohOnly` default with opt-in `CiohAndHighConfidenceChange`, and auditable per-tx evidence.
+  - **Peel-chain collapse & exporters** (`collapse.rs`, `export.rs`, `memory_source.rs`): maximal linear peel-chain summarization into lossless-derived `CollapsedGraph`, deterministic JSON / formula-safe CSV / collision-free DOT / directive-safe Mermaid exporters, and zero-I/O `InMemoryDataSource` for offline WASM bundles.
+
 - **`crates/pathfinder-net`** (implemented):
   - Native Tokio implementations of `BlockchainDataSource` with `#![forbid(unsafe_code)]`, zero panics in library code, default-on `tls` (`rustls` + `ring`, zero OpenSSL) and `socks` (Tor SOCKS5) features, and hard `.onion` anti-DNS-leak guards.
   - **`BitcoinRpcClient`** (`bitcoin_rpc.rs`): Core JSON-RPC 2.0 with `verbosity = 2` inline prevouts, exact integer BTC-to-satoshi decimal parsing, automatic `verbosity = 1` + batched parent raw-tx + `gettxout` fallback, `.cookie` auto-reload on HTTP `401`, bounded block-header memoization, and native JSON-RPC batching.
@@ -30,7 +37,9 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo check -p pathfinder-net --no-default-features
 cargo clippy -p pathfinder-core --target wasm32-unknown-unknown -- -D warnings
+cargo clippy -p pathfinder-graph --target wasm32-unknown-unknown -- -D warnings
 cargo build -p pathfinder-core --target wasm32-unknown-unknown
+cargo build -p pathfinder-graph --target wasm32-unknown-unknown
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
 cargo test --workspace
 ```

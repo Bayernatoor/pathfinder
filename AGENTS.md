@@ -40,6 +40,17 @@ House rules: `~/programming/AGENTS.md`. User-facing summary: `README.md`.
       export.rs       JSON, formula-safe CSV (with caveats), and exact-integer Graphviz DOT
     crates/pathfinder-core/tests/
       adversarial_suite.rs   Adversarial regression tests + 600-case brute-force Boltzmann verifier
+    crates/pathfinder-graph/src/
+      lib.rs          Public exports and `trace` / `trace_with_observer` entry points
+      model.rs        `TraceSeed`, `TraceConfig`, `TraceGraph`, `TerminalReason`, `TraceObserver`
+      tracer.rs       Runtime-agnostic batched BFS tracer, CoinJoin/hub barriers, prevout/dust backfill
+      flow.rs         Boltzmann-grounded multi-hop lineage & retroactive exposure summary (Dijkstra)
+      cluster.rs      CIOH-gated Union-Find script clustering with auditable per-tx evidence
+      collapse.rs     Maximal linear peel-chain detector and lossless-derived `CollapsedGraph`
+      export.rs       Deterministic JSON, formula-safe CSV, collision-free DOT, and Mermaid exporters
+      memory_source.rs Pure zero-I/O `InMemoryDataSource` for offline WASM bundles and tests
+    crates/pathfinder-graph/tests/
+      tracer_suite.rs Deterministic offline integration and adversarial graph test suite
     crates/pathfinder-net/src/
       lib.rs          Public exports for native Tokio data sources and decorators
       transport.rs    PrivacyTier host classifier, .onion anti-DNS-leak guard, exact BTC->sat parser
@@ -54,8 +65,8 @@ House rules: `~/programming/AGENTS.md`. User-facing summary: `README.md`.
     crates/pathfinder-net/tests/
       mock_backends.rs       100% offline loopback mock HTTP/JSON-RPC/Electrum/TLS/SOCKS5 suite
 
-Planned crates: `pathfinder-graph` (multi-hop UTXO ancestry/outspend graph), `pathfinder-cli`
-(human-first + `--json`/`--csv`/`--dot`), `pathfinder-wasm`, and `pathfinder-server` + node web UI.
+Planned crates: `pathfinder-cli` (human-first + `--json`/`--csv`/`--dot`), `pathfinder-wasm`,
+and `pathfinder-server` + node web UI.
 
 ## Verification Gates
 
@@ -68,7 +79,9 @@ CI (`.github/workflows/ci.yml`) runs every command below before staging or pushi
     cargo check -p pathfinder-net --no-default-features --features tls
     cargo check -p pathfinder-net --no-default-features --features socks
     cargo clippy -p pathfinder-core --target wasm32-unknown-unknown -- -D warnings
+    cargo clippy -p pathfinder-graph --target wasm32-unknown-unknown -- -D warnings
     cargo build -p pathfinder-core --target wasm32-unknown-unknown
+    cargo build -p pathfinder-graph --target wasm32-unknown-unknown
     RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
     cargo test --workspace
 

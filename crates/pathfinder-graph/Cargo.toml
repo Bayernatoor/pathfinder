@@ -1,0 +1,22 @@
+[package]
+name = "pathfinder-graph"
+description = "Pure-Rust, runtime-agnostic bounded UTXO graph tracer, Boltzmann-grounded flow analyzer, CIOH-gated cluster engine, and peel-chain summarizer (native + wasm32)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+async-trait.workspace = true
+bitcoin.workspace = true
+pathfinder-core = { path = "../pathfinder-core" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+bitcoin = { workspace = true, features = ["secp-lowmemory"] }

@@ -27,9 +27,13 @@ jobs:
           cargo check -p pathfinder-net --no-default-features --features tls
           cargo check -p pathfinder-net --no-default-features --features socks
       - name: Clippy (wasm32-unknown-unknown)
-        run: cargo clippy -p pathfinder-core --target wasm32-unknown-unknown -- -D warnings
-      - name: Build WASM artifact (pathfinder-core)
-        run: cargo build -p pathfinder-core --target wasm32-unknown-unknown
+        run: |
+          cargo clippy -p pathfinder-core --target wasm32-unknown-unknown -- -D warnings
+          cargo clippy -p pathfinder-graph --target wasm32-unknown-unknown -- -D warnings
+      - name: Build WASM artifacts (pathfinder-core + pathfinder-graph)
+        run: |
+          cargo build -p pathfinder-core --target wasm32-unknown-unknown
+          cargo build -p pathfinder-graph --target wasm32-unknown-unknown
       - name: Verify rustdoc cleanly
         env:
           RUSTDOCFLAGS: "-D warnings"
