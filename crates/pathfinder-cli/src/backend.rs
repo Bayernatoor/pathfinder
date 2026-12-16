@@ -98,10 +98,12 @@ pub(crate) fn build_clients(args: &BackendArgs) -> Result<BuiltClients, String> 
 
     let rpc_client = match args.rpc_url.as_deref() {
         Some(url) => {
+            let trimmed = url.trim();
             let auth = resolve_rpc_auth(args)?;
-            let mut cfg = BitcoinRpcConfig::new(url.trim(), auth, network);
+            let mut cfg = BitcoinRpcConfig::new(trimmed, auth, network);
             cfg.request_timeout = timeout;
-            cfg.socks5_proxy = socks5.clone();
+            let host = extract_url_host(trimmed).unwrap_or_default();
+            cfg.socks5_proxy = socks5_for_host(socks5.as_ref(), &host, args.socks5_local);
             cfg.tls_verify = tls_verify.clone();
             Some(
                 BitcoinRpcClient::new(cfg)
@@ -119,9 +121,10 @@ pub(crate) fn build_clients(args: &BackendArgs) -> Result<BuiltClients, String> 
             } else {
                 ElectrumTransport::Tcp
             };
+            let electrum_socks = socks5_for_host(socks5.as_ref(), &host, args.socks5_local);
             let mut cfg = ElectrumConfig::new(host, port, transport, network);
             cfg.request_timeout = timeout;
-            cfg.socks5_proxy = socks5.clone();
+            cfg.socks5_proxy = electrum_socks;
             Some(
                 ElectrumClient::new(cfg)
                     .map_err(|e| format!("failed to initialize Electrum client: {e}"))?,
@@ -135,10 +138,12 @@ pub(crate) fn build_clients(args: &BackendArgs) -> Result<BuiltClients, String> 
             let trimmed = base_url.trim();
             let mut cfg = EsploraConfig::new(trimmed, network);
             cfg.request_timeout = timeout;
-            cfg.socks5_proxy = socks5.clone();
+            let host = extract_url_host(trimmed).unwrap_or_default();
+            cfg.socks5_proxy = socks5_for_host(socks5.as_ref(), &host, args.socks5_local);
             cfg.tls_verify = tls_verify;
+            let has_socks5 = cfg.socks5_proxy.is_some();
             if args.esplora_self_hosted {
-                apply_esplora_self_hosted(&mut cfg, trimmed, socks5.is_some())?;
+                apply_esplora_self_hosted(&mut cfg, trimmed, has_socks5)?;
             }
             Some(
                 EsploraClient::new(cfg)
@@ -164,6 +169,28 @@ pub fn build_data_source(
     warn_public: bool,
 ) -> Result<Box<dyn BlockchainDataSource>, String> {
     build_clients(args)?.into_data_source(args.no_cache, warn_public)
+}
+
+/// Select whether to route `host` through the configured SOCKS5 proxy.
+///
+/// `.onion` and public endpoints ALWAYS use `--socks5` when configured.
+/// Loopback, RFC 1918 LAN, Tailscale, and local suffixes (`SovereignLocal`) bypass
+/// `--socks5` by default so hybrid sovereign stacks (LAN Bitcoin Core RPC + Tor Electrs)
+/// work seamlessly without Tor rejecting private LAN IPs. Pass `--socks5-local` to force
+/// local endpoints through the proxy (for example, an SSH `-D` tunnel).
+fn socks5_for_host(
+    socks5: Option<&Socks5Config>,
+    host: &str,
+    proxy_local: bool,
+) -> Option<Socks5Config> {
+    let proxy = socks5?;
+    if !proxy_local
+        && classify_host_privacy_tier(host, PrivacyTier::SelfHostedTor)
+            == PrivacyTier::SovereignLocal
+    {
+        return None;
+    }
+    Some(proxy.clone())
 }
 
 /// Apply `--esplora-self-hosted` safely:
@@ -434,5 +461,32 @@ mod tests {
         let mut onion_cfg = EsploraConfig::new("http://example123.onion/api", Network::Bitcoin);
         apply_esplora_self_hosted(&mut onion_cfg, "http://example123.onion/api", true).unwrap();
         assert_eq!(onion_cfg.privacy_tier, Some(PrivacyTier::SelfHostedTor));
+    }
+
+    #[test]
+    fn socks5_bypasses_lan_and_loopback_unless_socks5_local_is_enabled() {
+        let proxy = Socks5Config::new("127.0.0.1:9050");
+
+        // Hybrid sovereign stack: LAN Core bypasses Tor, .onion Electrs uses Tor.
+        assert!(socks5_for_host(Some(&proxy), "192.168.8.131", false).is_none());
+        assert!(socks5_for_host(Some(&proxy), "127.0.0.1", false).is_none());
+        assert!(socks5_for_host(Some(&proxy), "::1", false).is_none());
+        assert!(socks5_for_host(Some(&proxy), "bitcoin.local", false).is_none());
+
+        // .onion and public clearnet endpoints always keep the SOCKS5 proxy.
+        assert_eq!(
+            socks5_for_host(Some(&proxy), "example123.onion", false),
+            Some(proxy.clone())
+        );
+        assert_eq!(
+            socks5_for_host(Some(&proxy), "mempool.space", false),
+            Some(proxy.clone())
+        );
+
+        // Opt-in `--socks5-local` routes LAN/loopback through the proxy (e.g. SSH -D).
+        assert_eq!(
+            socks5_for_host(Some(&proxy), "192.168.8.131", true),
+            Some(proxy)
+        );
     }
 }

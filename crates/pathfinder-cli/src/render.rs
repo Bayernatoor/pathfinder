@@ -696,9 +696,24 @@ pub fn render_trace_text(graph: &TraceGraph, color: bool) -> String {
                 .collect();
             format!(" | labels: {}", safe.join(", "))
         };
+        let script_word = if cluster.scripts.len() == 1 {
+            "script"
+        } else {
+            "scripts"
+        };
+        let tx_word = if cluster.txids.len() == 1 {
+            "tx"
+        } else {
+            "txs"
+        };
+        let rec_word = if cluster.merge_evidence.len() == 1 {
+            "evidence record"
+        } else {
+            "evidence records"
+        };
         let _ = writeln!(
             out,
-            "  - Cluster #{}: {} scripts across {} txs ({} evidence records){lbl_suffix}",
+            "  - Cluster #{}: {} {script_word} across {} {tx_word} ({} {rec_word}){lbl_suffix}",
             cluster.cluster_id,
             cluster.scripts.len(),
             cluster.txids.len(),

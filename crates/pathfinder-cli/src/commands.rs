@@ -136,7 +136,7 @@ pub async fn run_health(args: HealthArgs, color: bool) -> Result<ExitCode, Strin
         secondary_tip_height,
         secondary_error: secondary_err.clone(),
         capabilities: caps,
-        guidance: capability_guidance(caps).to_string(),
+        guidance: health_guidance(caps, primary_err.is_some(), secondary_err.is_some()).to_string(),
     };
 
     let rendered = match args.format {
@@ -650,8 +650,18 @@ fn write_output(content: &str, out_path: Option<&Path>) -> Result<(), String> {
     Ok(())
 }
 
-fn capability_guidance(caps: DataSourceCapabilities) -> &'static str {
-    if caps.tx_lookup && caps.outspend_lookup {
+fn health_guidance(
+    caps: DataSourceCapabilities,
+    primary_failed: bool,
+    secondary_failed: bool,
+) -> &'static str {
+    if primary_failed && secondary_failed {
+        "Unreachable: both primary backend and secondary indexer failed health checks."
+    } else if primary_failed {
+        "Unreachable: primary backend health check failed."
+    } else if secondary_failed {
+        "Degraded: primary backend is reachable, but secondary indexer failed health check."
+    } else if caps.tx_lookup && caps.outspend_lookup {
         "Full stack active: single-tx audit, backward tracing, and forward outspend tracing enabled."
     } else if caps.tx_lookup {
         "Core-only mode: single-tx audit and backward tracing active. Add --electrum (Electrs/Fulcrum) or --esplora to unlock forward tracing."

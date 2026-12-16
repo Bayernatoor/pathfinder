@@ -91,6 +91,11 @@ pub struct BackendArgs {
     #[arg(long, env = "PATHFINDER_SOCKS5", hide_env_values = true)]
     pub socks5: Option<String>,
 
+    /// Also route local/LAN (`SovereignLocal`) endpoints through `--socks5` (for SSH `-D` tunnels).
+    /// By default, `--socks5` applies only to `.onion` and public endpoints so mixed LAN Core + Tor Electrs stacks work seamlessly.
+    #[arg(long, env = "PATHFINDER_SOCKS5_LOCAL")]
+    pub socks5_local: bool,
+
     /// Bitcoin network.
     #[arg(long, value_enum, default_value_t = CliNetwork::Mainnet, env = "PATHFINDER_NETWORK")]
     pub network: CliNetwork,
@@ -130,6 +135,7 @@ impl fmt::Debug for BackendArgs {
                     }
                 }),
             )
+            .field("socks5_local", &self.socks5_local)
             .field("network", &self.network)
             .field("no_cache", &self.no_cache)
             .field("timeout_secs", &self.timeout_secs)
