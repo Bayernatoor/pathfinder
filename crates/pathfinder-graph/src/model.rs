@@ -484,8 +484,24 @@ pub struct TraceProgress {
     pub frontier_size: usize,
 }
 
+/// Marker supertrait requiring `Send` on native multi-threaded targets so `trace_with_observer`
+/// futures can run inside multi-threaded executors (`tokio::spawn`, Axum handlers), while allowing
+/// single-threaded `!Send` observers (such as JS callbacks) on `wasm32`.
+#[cfg(not(target_arch = "wasm32"))]
+pub trait MaybeSend: Send {}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl<T: Send + ?Sized> MaybeSend for T {}
+
+/// Marker supertrait allowing single-threaded `!Send` observers on `wasm32`.
+#[cfg(target_arch = "wasm32")]
+pub trait MaybeSend {}
+
+#[cfg(target_arch = "wasm32")]
+impl<T: ?Sized> MaybeSend for T {}
+
 /// Runtime-agnostic progress and cancellation observer (works identically on native and `wasm32`).
-pub trait TraceObserver {
+pub trait TraceObserver: MaybeSend {
     /// Called at the start of each BFS wave and batch chunk.
     fn on_progress(&mut self, _progress: &TraceProgress) {}
 

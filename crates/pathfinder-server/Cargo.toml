@@ -1,0 +1,35 @@
+[package]
+name = "pathfinder-server"
+description = "Sovereign-first local/node Axum HTTP and SSE server for Bitcoin privacy auditing, live UTXO tracing, offline PSBT inspection, and BIP-329 consolidation planning"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "pathfinder-server"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+async-trait.workspace = true
+axum = "0.8"
+bitcoin.workspace = true
+clap = { version = "4", features = ["derive", "env"] }
+futures-util = "0.3"
+pathfinder-core = { path = "../pathfinder-core" }
+pathfinder-graph = { path = "../pathfinder-graph" }
+pathfinder-net = { path = "../pathfinder-net" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "net", "sync", "time"] }
+
+[dev-dependencies]
+http-body-util = "0.1"
+tempfile = "3"
+tokio = { version = "1", features = ["io-util", "net", "rt-multi-thread", "macros", "time"] }
+tower = { version = "0.5", features = ["util"] }

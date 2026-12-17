@@ -38,6 +38,16 @@ Built library-first so it can run directly on personal Bitcoin nodes, embed into
   - **`pathfinder psbt`**: 100% offline BIP-174 PSBT pre-broadcast safety & privacy audit (file or `-` stdin).
   - **`pathfinder plan`**: 100% offline BIP-329 on-chain Privacy Islands viewer and what-if UTXO consolidation simulator.
 
+- **`crates/pathfinder-wasm`** (implemented, `cdylib` + `rlib`):
+  - Zero-network, zero-wall-clock `wasm-bindgen` bridge over `pathfinder-core` and `pathfinder-graph` (`#![forbid(unsafe_code)]`, `secp-lowmemory` on `wasm32-unknown-unknown`).
+  - Exposes offline raw-tx/resolved-tx auditing, BIP-174 PSBT (Base64/hex/raw bytes with `tip_height` support), BIP-329 Privacy Islands & consolidation simulation, offline bundle UTXO tracing (`Waker::noop()` in-memory execution), peel-chain collapse, and CSV/DOT/Mermaid exports.
+  - Enforces strict browser safety ceilings (16 MiB payloads, consensus block-weight/IO caps, Boltzmann step clamping, cross-transaction bundle prevout verification, and `deny_unknown_fields` on JSON options).
+
+- **`crates/pathfinder-server`** (implemented, library + binary `pathfinder-server`):
+  - Sovereign-first local/node Axum HTTP & Server-Sent Events (SSE) server uniting `pathfinder-core`, `pathfinder-graph`, and `pathfinder-net`, running either against a personal Bitcoin node or in pure offline mode.
+  - Endpoints: `GET /api/v1/health` (coalesced concurrent primary/secondary probing + Core `verify_network()`), `POST /api/v1/audit`, `POST /api/v1/psbt` (JSON or raw binary `application/octet-stream`), `POST /api/v1/plan`, `POST /api/v1/trace`, and `POST /api/v1/trace/stream` (live SSE wave progress with immediate client-disconnect cancellation).
+  - Hardened by default: binds `127.0.0.1:3030` (non-loopback requires `--allow-non-loopback`), strict anti-DNS-rebinding `Host`/authority validation, non-wildcard `Origin` + `Sec-Fetch-Site` CSRF defense, optional SHA-256 constant-time Bearer token auth, `spawn_blocking` CPU isolation, bounded concurrency semaphores, and RFC 3986 URL credential redaction on all errors and trace warnings.
+
 ## Verification
 
 ```bash
@@ -46,8 +56,10 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo check -p pathfinder-net --no-default-features
 cargo clippy -p pathfinder-core --target wasm32-unknown-unknown -- -D warnings
 cargo clippy -p pathfinder-graph --target wasm32-unknown-unknown -- -D warnings
+cargo clippy -p pathfinder-wasm --target wasm32-unknown-unknown -- -D warnings
 cargo build -p pathfinder-core --target wasm32-unknown-unknown
 cargo build -p pathfinder-graph --target wasm32-unknown-unknown
+cargo build -p pathfinder-wasm --target wasm32-unknown-unknown
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
 cargo test --workspace
 ```

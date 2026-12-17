@@ -72,8 +72,25 @@ House rules: `~/programming/AGENTS.md`. User-facing summary: `README.md`.
       render.rs       Human-first ANSI renderers with C0/C1/CSI/OSC terminal escape sanitization
     crates/pathfinder-cli/tests/
       cli_suite.rs    End-to-end binary tests (offline PSBT/plan/audit/trace + loopback mock RPC)
+    crates/pathfinder-wasm/src/
+      lib.rs          Public crate exports (`cdylib` + `rlib`, `#![forbid(unsafe_code)]`, zero network)
+      api.rs          Pure-Rust offline WASM API, consensus/bundle integrity checks, strict browser caps
+      bindings.rs     Thin `wasm-bindgen` JS/TS adapters returning `Result<String, JsError>`
+    crates/pathfinder-wasm/tests/
+      wasm_suite.rs   Deterministic offline & adversarial tests (DOT OOM, forged bundle, PSBT tip, BOM)
+    crates/pathfinder-server/src/
+      lib.rs          Library exports (`build_router`, `AppState`, `ServerBackend`, `SecurityPolicy`)
+      main.rs         Binary entry point (`pathfinder-server`), bind safety guard, graceful shutdown
+      config.rs       Clap CLI/env config, non-loopback opt-in, strict token/origin validation, limits
+      backend.rs      Sovereign-first backend factory, `SharedDataSource`, coalesced concurrent health probe
+      error.rs        Sanitized `ErrorEnvelope` JSON responses with RFC 3986 URL credential redaction
+      security.rs     Anti-DNS-rebinding `Host`, strict `Origin`/`Sec-Fetch-Site`, SHA-256 `ct_eq` Bearer auth
+      state.rs        Shared `AppState` with bounded trace and audit concurrency semaphores
+      routes.rs       `/api/v1/{health,audit,psbt,plan,trace,trace/stream}` (SSE cancel, `spawn_blocking`)
+    crates/pathfinder-server/tests/
+      server_suite.rs Integration & adversarial tests (CSRF/Host/Bearer, mock RPC, SSE cancel, binary PSBT)
 
-Planned crates: `pathfinder-wasm` and `pathfinder-server` + node web UI.
+Planned next: interactive node web UI and Start9/Umbrel packaging.
 
 ## Verification Gates
 
@@ -87,8 +104,10 @@ CI (`.github/workflows/ci.yml`) runs every command below before staging or pushi
     cargo check -p pathfinder-net --no-default-features --features socks
     cargo clippy -p pathfinder-core --target wasm32-unknown-unknown -- -D warnings
     cargo clippy -p pathfinder-graph --target wasm32-unknown-unknown -- -D warnings
+    cargo clippy -p pathfinder-wasm --target wasm32-unknown-unknown -- -D warnings
     cargo build -p pathfinder-core --target wasm32-unknown-unknown
     cargo build -p pathfinder-graph --target wasm32-unknown-unknown
+    cargo build -p pathfinder-wasm --target wasm32-unknown-unknown
     RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
     cargo test --workspace
 

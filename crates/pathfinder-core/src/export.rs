@@ -1,11 +1,16 @@
 //! Deterministic JSON, formula-safe CSV, and Graphviz DOT exporters for
 //! [`AuditReport`] and [`ConsolidationPlan`].
 
+use std::collections::BTreeSet;
 use std::fmt::Write;
 
 use crate::boltzmann::BoltzmannOutcome;
 use crate::model::AuditReport;
 use crate::planner::ConsolidationPlan;
+
+/// Maximum input or output nodes emitted into a single Graphviz DOT diagram so
+/// untrusted deserialized `AuditReport` JSON cannot trigger OOM loops.
+const MAX_DOT_IO_NODES: usize = 10_000;
 
 /// Export an [`AuditReport`] as pretty-printed JSON.
 pub fn audit_report_to_json(report: &AuditReport) -> Result<String, serde_json::Error> {
@@ -98,20 +103,41 @@ pub fn audit_report_to_dot(report: &AuditReport) -> String {
         }
     }
 
-    for i in 0..report.metadata.input_count {
+    let included_outputs: Option<BTreeSet<usize>> = match &report.boltzmann {
+        BoltzmannOutcome::Computed(res) => Some(res.output_indices.iter().copied().collect()),
+        _ => None,
+    };
+
+    let emitted_inputs = report.metadata.input_count.min(MAX_DOT_IO_NODES);
+    for i in 0..emitted_inputs {
         let _ = writeln!(dot, "  in_{i} [label=\"Input #{i}\"];");
     }
-    for o in 0..report.metadata.output_count {
-        let is_excluded = matches!(
-            &report.boltzmann,
-            BoltzmannOutcome::Computed(res) if !res.output_indices.contains(&o)
+    if report.metadata.input_count > MAX_DOT_IO_NODES {
+        let _ = writeln!(
+            dot,
+            "  in_truncated [label=\"... ({} inputs truncated)\"];",
+            report.metadata.input_count - MAX_DOT_IO_NODES
         );
+    }
+
+    let emitted_outputs = report.metadata.output_count.min(MAX_DOT_IO_NODES);
+    for o in 0..emitted_outputs {
+        let is_excluded = included_outputs
+            .as_ref()
+            .is_some_and(|set| !set.contains(&o));
         let lbl = if is_excluded {
             format!("Output #{o} (0 sat / OP_RETURN)")
         } else {
             format!("Output #{o}")
         };
         let _ = writeln!(dot, "  out_{o} [label=\"{}\"];", dot_escape(&lbl));
+    }
+    if report.metadata.output_count > MAX_DOT_IO_NODES {
+        let _ = writeln!(
+            dot,
+            "  out_truncated [label=\"... ({} outputs truncated)\"];",
+            report.metadata.output_count - MAX_DOT_IO_NODES
+        );
     }
 
     if let BoltzmannOutcome::Computed(ref res) = report.boltzmann {

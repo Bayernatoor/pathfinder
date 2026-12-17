@@ -230,6 +230,17 @@ pub fn audit_psbt(
     network: Network,
     boltzmann_config: &BoltzmannConfig,
 ) -> Result<AuditReport, PsbtAuditError> {
+    audit_psbt_with_tip(psbt, network, boltzmann_config, None)
+}
+
+/// Audit a parsed [`bitcoin::psbt::Psbt`] strictly offline with an optional chain `tip_height`
+/// for accurate relative `nLockTime` anti-fee-sniping checks across mainnet, signet, and regtest.
+pub fn audit_psbt_with_tip(
+    psbt: &Psbt,
+    network: Network,
+    boltzmann_config: &BoltzmannConfig,
+    tip_height: Option<u32>,
+) -> Result<AuditReport, PsbtAuditError> {
     let verified = resolve_verified_psbt_prevouts(psbt)?;
     let rtx = ResolvedTransaction::from_tx_and_prevouts(
         psbt.unsigned_tx.clone(),
@@ -272,6 +283,7 @@ pub fn audit_psbt(
     extra_findings.extend(deriv_findings);
 
     let options = AuditOptions {
+        tip_height,
         estimated_signed_weight_wu: Some(est_weight_wu),
         estimated_signed_vsize: Some(est_vsize),
         psbt_witness_hints: Some(witness_hints),

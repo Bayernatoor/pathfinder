@@ -31,7 +31,9 @@ pub use planner::{
     TagCrossing, WalletUtxo, apply_bip329_records, build_privacy_islands, parse_bip329_jsonl,
     simulate_consolidation, to_bip329_jsonl,
 };
-pub use psbt::{PsbtAuditError, audit_psbt, audit_psbt_str, parse_psbt, parse_psbt_bytes};
+pub use psbt::{
+    PsbtAuditError, audit_psbt, audit_psbt_str, audit_psbt_with_tip, parse_psbt, parse_psbt_bytes,
+};
 pub use source::{
     Bip329LabelStore, BlockchainDataSource, BlockchainError, Capability, DataSourceCapabilities,
     LabelProvider, OutspendStatus, PrivacyTier, ScriptHistoryPage, normalize_address_key,

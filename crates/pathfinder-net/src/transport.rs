@@ -176,6 +176,46 @@ impl fmt::Debug for TlsVerify {
     }
 }
 
+/// Parse the canonical hostname/IP from an HTTP(S) endpoint URL using the exact same
+/// WHATWG `url::Url` parser used by `reqwest`, while rejecting backslashes in the
+/// authority section to prevent URL parser differentials (for example,
+/// `https://public.example\@127.0.0.1/api`).
+pub fn parse_url_host(raw_url: &str) -> Result<String, BlockchainError> {
+    let trimmed = raw_url.trim();
+    let Some((_, after_scheme)) = trimmed.split_once("://") else {
+        return Err(BlockchainError::Transport(format!(
+            "invalid endpoint URL '{}': missing scheme",
+            redact_url(trimmed)
+        )));
+    };
+    let raw_authority = after_scheme.split(['/', '?', '#']).next().unwrap_or("");
+    if raw_authority.contains('\\') {
+        return Err(BlockchainError::Transport(format!(
+            "invalid endpoint URL '{}': backslash not permitted in URL authority",
+            redact_url(trimmed)
+        )));
+    }
+    let parsed = Url::parse(trimmed).map_err(|e| {
+        BlockchainError::Transport(format!(
+            "invalid endpoint URL '{}': {e}",
+            redact_url(trimmed)
+        ))
+    })?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return Err(BlockchainError::Transport(format!(
+            "unsupported endpoint URL scheme '{}'; expected http or https",
+            parsed.scheme()
+        )));
+    }
+    let host = parsed.host_str().ok_or_else(|| {
+        BlockchainError::Transport(format!(
+            "invalid endpoint URL '{}': missing hostname",
+            redact_url(trimmed)
+        ))
+    })?;
+    Ok(strip_host_brackets_and_dot(host).to_string())
+}
+
 /// Returns `true` when `host` is a Tor v3 `.onion` hostname.
 #[must_use]
 pub fn is_onion_host(host: &str) -> bool {

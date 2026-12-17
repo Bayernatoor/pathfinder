@@ -11,7 +11,7 @@ use pathfinder_core::{BlockchainDataSource, PrivacyTier};
 use pathfinder_net::{
     BitcoinRpcClient, BitcoinRpcConfig, CachingDataSource, CompositeDataSource, ElectrumClient,
     ElectrumConfig, ElectrumTransport, EsploraClient, EsploraConfig, RpcAuth, Socks5Config,
-    TlsVerify, classify_host_privacy_tier, is_onion_host,
+    TlsVerify, classify_host_privacy_tier, is_onion_host, parse_url_host,
 };
 
 use crate::args::BackendArgs;
@@ -102,7 +102,8 @@ pub(crate) fn build_clients(args: &BackendArgs) -> Result<BuiltClients, String> 
             let auth = resolve_rpc_auth(args)?;
             let mut cfg = BitcoinRpcConfig::new(trimmed, auth, network);
             cfg.request_timeout = timeout;
-            let host = extract_url_host(trimmed).unwrap_or_default();
+            let host =
+                parse_url_host(trimmed).map_err(|e| format!("failed to parse --rpc-url: {e}"))?;
             cfg.socks5_proxy = socks5_for_host(socks5.as_ref(), &host, args.socks5_local);
             cfg.tls_verify = tls_verify.clone();
             Some(
@@ -138,7 +139,8 @@ pub(crate) fn build_clients(args: &BackendArgs) -> Result<BuiltClients, String> 
             let trimmed = base_url.trim();
             let mut cfg = EsploraConfig::new(trimmed, network);
             cfg.request_timeout = timeout;
-            let host = extract_url_host(trimmed).unwrap_or_default();
+            let host = parse_url_host(trimmed)
+                .map_err(|e| format!("failed to parse --esplora URL: {e}"))?;
             cfg.socks5_proxy = socks5_for_host(socks5.as_ref(), &host, args.socks5_local);
             cfg.tls_verify = tls_verify;
             let has_socks5 = cfg.socks5_proxy.is_some();
@@ -202,8 +204,7 @@ fn apply_esplora_self_hosted(
     base_url: &str,
     has_socks5: bool,
 ) -> Result<(), String> {
-    let host = extract_url_host(base_url)
-        .ok_or_else(|| "invalid --esplora URL: missing hostname".to_string())?;
+    let host = parse_url_host(base_url).map_err(|e| format!("invalid --esplora URL: {e}"))?;
     if classify_host_privacy_tier(&host, PrivacyTier::PublicThirdParty)
         == PrivacyTier::SovereignLocal
     {
@@ -215,22 +216,6 @@ fn apply_esplora_self_hosted(
     } else {
         Err(
             "--esplora-self-hosted on a non-local clearnet URL requires --socks5 (or use a .onion / local LAN endpoint)"
-                .to_string(),
-        )
-    }
-}
-
-fn extract_url_host(url: &str) -> Option<String> {
-    let after_scheme = url.split_once("://").map(|(_, rest)| rest)?;
-    let authority = after_scheme.split(['/', '?', '#']).next()?;
-    let host_port = authority.rsplit_once('@').map_or(authority, |(_, hp)| hp);
-    if let Some(rest) = host_port.strip_prefix('[') {
-        rest.split_once(']').map(|(h, _)| h.to_string())
-    } else {
-        Some(
-            host_port
-                .rsplit_once(':')
-                .map_or(host_port, |(h, _)| h)
                 .to_string(),
         )
     }
