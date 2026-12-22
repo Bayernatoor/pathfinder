@@ -185,6 +185,7 @@ pub(crate) async fn security_middleware(
                     .into_response(),
                 None,
                 false,
+                false,
             );
         }
         (Some(val), None) => match val.to_str() {
@@ -198,6 +199,7 @@ pub(crate) async fn security_middleware(
                         .into_response(),
                         None,
                         false,
+                        false,
                     );
                 }
             },
@@ -206,6 +208,7 @@ pub(crate) async fn security_middleware(
                     ApiError::Forbidden("invalid non-UTF-8 Host header".to_string())
                         .into_response(),
                     None,
+                    false,
                     false,
                 );
             }
@@ -221,6 +224,7 @@ pub(crate) async fn security_middleware(
                         .into_response(),
                     None,
                     false,
+                    false,
                 );
             }
         },
@@ -233,6 +237,7 @@ pub(crate) async fn security_middleware(
                 ApiError::Forbidden("missing required Host header".to_string()).into_response(),
                 None,
                 false,
+                false,
             );
         }
         (Some(h), Some(u)) if h != u => {
@@ -240,6 +245,7 @@ pub(crate) async fn security_middleware(
                 ApiError::Forbidden("Host header does not match URI authority".to_string())
                     .into_response(),
                 None,
+                false,
                 false,
             );
         }
@@ -256,6 +262,7 @@ pub(crate) async fn security_middleware(
                     .into_response(),
                 None,
                 false,
+                false,
             );
         }
         (Some(raw), None) => match raw.to_str() {
@@ -269,6 +276,7 @@ pub(crate) async fn security_middleware(
                         .into_response(),
                         None,
                         false,
+                        false,
                     );
                 }
             },
@@ -278,14 +286,18 @@ pub(crate) async fn security_middleware(
                         .into_response(),
                     None,
                     false,
+                    false,
                 );
             }
         },
     };
 
-    // 3. Defense-in-depth `Sec-Fetch-Site` check: blocks cross-site browser `GET` probes
-    //    (e.g. `fetch(..., {mode: 'no-cors'})` / `<img>`) that omit `Origin`.
-    if matched_origin.is_none() {
+    let is_ui_asset = is_static_ui_request(req.method(), req.uri().path());
+
+    // 3. Defense-in-depth `Sec-Fetch-Site` check on API routes: blocks cross-site browser `GET`
+    //    probes (e.g. `fetch(..., {mode: 'no-cors'})` / `<img>`) that omit `Origin`, while still
+    //    allowing normal cross-site top-level navigation links into the static UI shell (`GET /`).
+    if !is_ui_asset && matched_origin.is_none() {
         for sfs in req.headers().get_all(&HEADER_SEC_FETCH_SITE) {
             if let Ok(val) = sfs.to_str()
                 && val.trim().eq_ignore_ascii_case("cross-site")
@@ -294,6 +306,7 @@ pub(crate) async fn security_middleware(
                     ApiError::Forbidden("cross-site requests are not allowed".to_string())
                         .into_response(),
                     None,
+                    false,
                     false,
                 );
             }
@@ -321,41 +334,51 @@ pub(crate) async fn security_middleware(
             header::ACCESS_CONTROL_MAX_AGE,
             HeaderValue::from_static("600"),
         );
-        return apply_security_headers(resp, matched_origin.as_deref(), true);
+        return apply_security_headers(resp, matched_origin.as_deref(), true, false);
     }
 
-    // 5. Optional constant-time Bearer token check (rejects duplicate Authorization headers).
-    let mut auth_iter = req.headers().get_all(header::AUTHORIZATION).iter();
-    let auth_header = match (auth_iter.next(), auth_iter.next()) {
-        (None, _) => None,
-        (Some(_), Some(_)) => {
+    // 5. Optional constant-time Bearer token check on all non-static routes (static UI shell
+    //    remains loadable so users can enter their Bearer token in-memory inside the browser UI).
+    if !is_ui_asset {
+        let mut auth_iter = req.headers().get_all(header::AUTHORIZATION).iter();
+        let auth_header = match (auth_iter.next(), auth_iter.next()) {
+            (None, _) => None,
+            (Some(_), Some(_)) => {
+                return apply_security_headers(
+                    ApiError::Unauthorized("duplicate Authorization header".to_string())
+                        .into_response(),
+                    matched_origin.as_deref(),
+                    false,
+                    false,
+                );
+            }
+            (Some(val), None) => val.to_str().ok(),
+        };
+
+        if !policy.verify_bearer(auth_header) {
             return apply_security_headers(
-                ApiError::Unauthorized("duplicate Authorization header".to_string())
+                ApiError::Unauthorized("missing or invalid Bearer API token".to_string())
                     .into_response(),
                 matched_origin.as_deref(),
                 false,
+                false,
             );
         }
-        (Some(val), None) => val.to_str().ok(),
-    };
-
-    if !policy.verify_bearer(auth_header) {
-        return apply_security_headers(
-            ApiError::Unauthorized("missing or invalid Bearer API token".to_string())
-                .into_response(),
-            matched_origin.as_deref(),
-            false,
-        );
     }
 
     let resp = next.run(req).await;
-    apply_security_headers(resp, matched_origin.as_deref(), false)
+    apply_security_headers(resp, matched_origin.as_deref(), false, is_ui_asset)
+}
+
+fn is_static_ui_request(method: &Method, path: &str) -> bool {
+    matches!(*method, Method::GET | Method::HEAD) && crate::ui::is_static_ui_path(path)
 }
 
 fn apply_security_headers(
     mut resp: Response,
     allowed_origin: Option<&str>,
     is_preflight: bool,
+    is_ui_asset: bool,
 ) -> Response {
     let is_sse = resp
         .headers()
@@ -379,7 +402,11 @@ fn apply_security_headers(
     );
     headers.insert(
         header::CONTENT_SECURITY_POLICY,
-        HeaderValue::from_static("default-src 'none'; frame-ancestors 'none'"),
+        HeaderValue::from_static(if is_ui_asset {
+            "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; object-src 'none'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+        } else {
+            "default-src 'none'; frame-ancestors 'none'"
+        }),
     );
     if is_sse {
         headers.insert(HEADER_X_ACCEL_BUFFERING, HeaderValue::from_static("no"));

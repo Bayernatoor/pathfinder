@@ -42,5 +42,6 @@ pub use transport::{
     DEFAULT_CONNECT_TIMEOUT, DEFAULT_MAX_BATCH_RESPONSE_BYTES, DEFAULT_MAX_CONCURRENCY,
     DEFAULT_MAX_RESPONSE_BYTES, DEFAULT_REQUEST_TIMEOUT, Socks5Config, TlsVerify,
     classify_host_privacy_tier, electrum_scripthash, esplora_scripthash, is_onion_host,
-    parse_btc_raw_to_sats, parse_url_host, redact_url, validate_onion_proxy_policy,
+    parse_btc_raw_to_sats, parse_url_host, redact_embedded_urls, redact_url,
+    validate_onion_proxy_policy,
 };

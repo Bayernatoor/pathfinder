@@ -133,11 +133,12 @@ fn map_query_rejection(rej: QueryRejection) -> ApiError {
     ApiError::bad_request("invalid_query", rej.body_text())
 }
 
-/// Build the full Axum [`Router`] with `/api/v1/*` endpoints, body limits, JSON fallbacks,
-/// and security middleware.
+/// Build the full Axum [`Router`] with the embedded Web UI (`/` & `/assets/*`),
+/// `/api/v1/*` endpoints, body limits, JSON fallbacks, and security middleware.
 pub fn build_router(state: AppState) -> Router {
     let max_body = state.limits.max_body_bytes;
     Router::new()
+        .merge(crate::ui::ui_routes())
         .route("/api/v1/health", get(handle_health))
         .route("/api/v1/audit", post(handle_audit))
         .route("/api/v1/psbt", post(handle_psbt))
@@ -169,6 +170,11 @@ pub struct HealthResponse {
     pub schema_version: u32,
     /// `pathfinder-server` crate version.
     pub server_version: &'static str,
+    /// Whether the server is running in `--public-mode` (e.g. `pathfinder.wehodlbtc.com`).
+    pub public_mode: bool,
+    /// Whether the server currently enforces `TraceConfig::public_safe()` trace ceilings
+    /// (true under `--public-mode`, or on a `PublicThirdParty` backend without `--allow-unbounded-public`).
+    pub enforce_public_trace_caps: bool,
     /// Live backend health snapshot.
     #[serde(flatten)]
     pub backend: BackendHealthSnapshot,
@@ -365,6 +371,12 @@ pub struct TraceRequest {
 
 async fn handle_health(State(state): State<AppState>) -> impl IntoResponse {
     let snapshot = state.backend.probe_health().await;
+    let is_public_third_party = state
+        .backend
+        .online_source()
+        .is_some_and(|src| src.privacy_tier() == PrivacyTier::PublicThirdParty);
+    let enforce_public_trace_caps =
+        state.limits.public_mode || (is_public_third_party && !state.limits.allow_unbounded_public);
     let status = if snapshot.reachable {
         StatusCode::OK
     } else {
@@ -375,6 +387,8 @@ async fn handle_health(State(state): State<AppState>) -> impl IntoResponse {
         Json(HealthResponse {
             schema_version: SCHEMA_VERSION,
             server_version: env!("CARGO_PKG_VERSION"),
+            public_mode: state.limits.public_mode,
+            enforce_public_trace_caps,
             backend: snapshot,
         }),
     )
@@ -394,7 +408,7 @@ async fn handle_audit(
         ));
     }
 
-    let boltzmann = if req.ssr_bounds {
+    let boltzmann = if req.ssr_bounds || state.limits.public_mode {
         BoltzmannConfig::ssr_safe()
     } else {
         BoltzmannConfig::cli_and_wasm()
@@ -539,6 +553,11 @@ async fn handle_psbt(
     ValidatedQuery(bin_query): ValidatedQuery<PsbtBinaryQuery>,
     ValidatedBytes(body): ValidatedBytes,
 ) -> Result<Response, ApiError> {
+    if state.limits.public_mode {
+        return Err(ApiError::PublicModeDisabled(
+            "server-side PSBT uploads are disabled in public mode so personal transactions never leave your device; inspect PSBTs offline via pathfinder-wasm or local pathfinder-cli".to_string(),
+        ));
+    }
     if body.is_empty() {
         return Err(ApiError::bad_request(
             "empty_psbt",
@@ -636,6 +655,11 @@ async fn handle_plan(
     State(state): State<AppState>,
     ValidatedJson(req): ValidatedJson<PlanRequest>,
 ) -> Result<Json<PlanResponse>, ApiError> {
+    if state.limits.public_mode {
+        return Err(ApiError::PublicModeDisabled(
+            "server-side UTXO/BIP-329 planner uploads are disabled in public mode so personal wallet labels never leave your device; plan consolidations offline via pathfinder-wasm or local pathfinder-cli".to_string(),
+        ));
+    }
     if !req.target_fee_rate_sat_vb.is_finite()
         || req.target_fee_rate_sat_vb < 0.0
         || !req.future_fee_rate_sat_vb.is_finite()
@@ -670,7 +694,7 @@ async fn handle_plan(
         })?;
 
     let network = parse_network(req.network.as_deref(), state.backend.network())?;
-    let boltzmann = if req.ssr_bounds {
+    let boltzmann = if req.ssr_bounds || state.limits.public_mode {
         BoltzmannConfig::ssr_safe()
     } else {
         BoltzmannConfig::cli_and_wasm()
@@ -733,11 +757,23 @@ fn prepare_trace_blocking(state: &AppState, req: TraceRequest) -> Result<Prepare
             if cleaned.trim().is_empty() {
                 None
             } else {
+                if state.limits.public_mode {
+                    return Err(ApiError::PublicModeDisabled(
+                        "server-side BIP-329 label uploads are disabled in --public-mode; keep personal wallet labels local"
+                            .to_string(),
+                    ));
+                }
                 let records = parse_bounded_bip329(cleaned)?;
                 Some(Bip329LabelStore::from_records(&records))
             }
         }
         None => None,
+    };
+
+    let max_bundle_txs = if state.limits.public_mode {
+        TraceConfig::public_safe().max_nodes.saturating_mul(2)
+    } else {
+        SERVER_MAX_BUNDLE_TXS
     };
 
     let (source, is_public_third_party, is_offline_bundle): (
@@ -751,9 +787,9 @@ fn prepare_trace_blocking(state: &AppState, req: TraceRequest) -> Result<Prepare
                 "offline trace bundle must contain at least one transaction",
             ));
         }
-        if bundle.len() > SERVER_MAX_BUNDLE_TXS {
+        if bundle.len() > max_bundle_txs {
             return Err(ApiError::PayloadTooLarge(format!(
-                "offline trace bundle contains {} transactions, exceeding maximum ({SERVER_MAX_BUNDLE_TXS})",
+                "offline trace bundle contains {} transactions, exceeding maximum ({max_bundle_txs})",
                 bundle.len()
             )));
         }
@@ -789,10 +825,9 @@ fn prepare_trace_blocking(state: &AppState, req: TraceRequest) -> Result<Prepare
         (src, is_pub, false)
     };
 
-    let config = build_trace_config(
-        &req.config,
-        is_public_third_party && !state.limits.allow_unbounded_public,
-    )?;
+    let enforce_public_caps =
+        state.limits.public_mode || (is_public_third_party && !state.limits.allow_unbounded_public);
+    let config = build_trace_config(&req.config, enforce_public_caps)?;
 
     Ok(PreparedTrace {
         seed,

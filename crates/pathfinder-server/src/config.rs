@@ -282,6 +282,12 @@ pub struct ServerArgs {
     #[arg(long, env = "PATHFINDER_SERVER_ALLOW_UNBOUNDED_PUBLIC")]
     pub allow_unbounded_public: bool,
 
+    /// Public observatory mode (for shared hosts like `pathfinder.wehodlbtc.com`): enforces
+    /// `public_safe()` trace caps, disables server-side PSBT/BIP-329 uploads so personal wallet
+    /// files stay strictly client-side, and disables live Watch polling in the UI.
+    #[arg(long, env = "PATHFINDER_SERVER_PUBLIC_MODE")]
+    pub public_mode: bool,
+
     /// Sovereign blockchain backend connection configuration (omit all flags for pure offline mode).
     #[command(flatten)]
     pub backend: BackendArgs,
@@ -299,6 +305,7 @@ impl fmt::Debug for ServerArgs {
             .field("max_concurrent_traces", &self.max_concurrent_traces)
             .field("max_concurrent_audits", &self.max_concurrent_audits)
             .field("allow_unbounded_public", &self.allow_unbounded_public)
+            .field("public_mode", &self.public_mode)
             .field("backend", &self.backend)
             .finish()
     }
@@ -315,6 +322,8 @@ pub struct ServerLimits {
     pub max_concurrent_audits: usize,
     /// Whether `PublicThirdParty` backends may exceed `TraceConfig::public_safe()` budgets.
     pub allow_unbounded_public: bool,
+    /// Public observatory posture: enforces `public_safe()` caps and disables server-side PSBT/plan uploads.
+    pub public_mode: bool,
 }
 
 impl Default for ServerLimits {
@@ -324,6 +333,7 @@ impl Default for ServerLimits {
             max_concurrent_traces: DEFAULT_MAX_CONCURRENT_TRACES,
             max_concurrent_audits: DEFAULT_MAX_CONCURRENT_AUDITS,
             allow_unbounded_public: false,
+            public_mode: false,
         }
     }
 }
@@ -369,7 +379,8 @@ impl ServerArgs {
             max_body_bytes: self.max_body_bytes,
             max_concurrent_traces: self.max_concurrent_traces,
             max_concurrent_audits: self.max_concurrent_audits,
-            allow_unbounded_public: self.allow_unbounded_public,
+            allow_unbounded_public: !self.public_mode && self.allow_unbounded_public,
+            public_mode: self.public_mode,
         })
     }
 

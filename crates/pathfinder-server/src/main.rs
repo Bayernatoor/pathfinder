@@ -70,8 +70,13 @@ async fn run() -> Result<(), String> {
     };
 
     eprintln!(
-        "pathfinder-server v{} listening on http://{local_addr} | backend={backend_label} | network={network:?} | privacy={privacy_tier:?} | auth={auth_mode}",
-        env!("CARGO_PKG_VERSION")
+        "pathfinder-server v{} listening on http://{local_addr} | backend={backend_label} | network={network:?} | privacy={privacy_tier:?} | auth={auth_mode}{}",
+        env!("CARGO_PKG_VERSION"),
+        if limits.public_mode {
+            " | public-mode=on"
+        } else {
+            ""
+        }
     );
 
     axum::serve(listener, app)

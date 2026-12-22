@@ -325,9 +325,129 @@ pub fn redact_url(raw: &str) -> String {
     }
 }
 
-/// Sanitize a `reqwest::Error` so embedded URL credentials never leak into error strings.
+/// Scan an arbitrary string (such as a transport error or log line) for every `scheme://...`
+/// URL and redact any embedded userinfo credentials while preserving surrounding punctuation
+/// and IPv6 bracketed hosts.
+#[must_use]
+pub fn redact_embedded_urls(raw: &str) -> String {
+    if !raw.contains("://") {
+        return raw.to_string();
+    }
+
+    let bytes = raw.as_bytes();
+    let mut out = String::with_capacity(raw.len());
+    let mut cursor = 0usize;
+
+    while let Some(rel_sep) = raw[cursor..].find("://") {
+        let sep_pos = cursor + rel_sep;
+
+        // Walk backwards across valid RFC 3986 scheme bytes (`[A-Za-z0-9+.-]`).
+        let mut scheme_start = sep_pos;
+        while scheme_start > cursor && is_scheme_byte(bytes[scheme_start - 1]) {
+            scheme_start -= 1;
+        }
+        while scheme_start < sep_pos && !bytes[scheme_start].is_ascii_alphabetic() {
+            scheme_start += 1;
+        }
+
+        if scheme_start == sep_pos {
+            out.push_str(&raw[cursor..sep_pos + 3]);
+            cursor = sep_pos + 3;
+            continue;
+        }
+
+        // Scan forward until whitespace or hard quote/angle delimiters so passwords containing
+        // `,`, `;`, `(`, `)`, or IPv6 `[::1]` stay inside the candidate URL.
+        let mut url_end = sep_pos + 3;
+        while url_end < bytes.len()
+            && !bytes[url_end].is_ascii_whitespace()
+            && !matches!(bytes[url_end], b'\'' | b'"' | b'<' | b'>')
+        {
+            url_end += 1;
+        }
+
+        // Trim only trailing sentence/wrapper punctuation outside balanced brackets/parens.
+        while url_end > sep_pos + 3 {
+            let last = bytes[url_end - 1];
+            let slice = &bytes[sep_pos + 3..url_end];
+            let should_trim = match last {
+                b',' | b';' | b'.' | b'}' => true,
+                b')' => {
+                    let opens = slice.iter().filter(|&&b| b == b'(').count();
+                    let closes = slice.iter().filter(|&&b| b == b')').count();
+                    closes > opens
+                }
+                b']' => {
+                    let opens = slice.iter().filter(|&&b| b == b'[').count();
+                    let closes = slice.iter().filter(|&&b| b == b']').count();
+                    closes > opens
+                }
+                _ => false,
+            };
+            if should_trim {
+                url_end -= 1;
+            } else {
+                break;
+            }
+        }
+
+        out.push_str(&raw[cursor..scheme_start]);
+        let candidate = &raw[scheme_start..url_end];
+        out.push_str(&redact_single_embedded_url(candidate));
+        cursor = url_end;
+    }
+
+    out.push_str(&raw[cursor..]);
+    out
+}
+
+fn redact_single_embedded_url(candidate: &str) -> String {
+    if let Ok(mut parsed) = Url::parse(candidate) {
+        if !parsed.username().is_empty() || parsed.password().is_some() {
+            let _ = parsed.set_username("REDACTED");
+            let _ = parsed.set_password(None);
+            return parsed.to_string();
+        }
+        return candidate.to_string();
+    }
+    if let Some((scheme, rest)) = candidate.split_once("://") {
+        let auth_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+        let (auth, tail) = rest.split_at(auth_end);
+        if let Some((_, host_part)) = auth.rsplit_once('@') {
+            return format!("{scheme}://REDACTED@{host_part}{tail}");
+        }
+    }
+    "<invalid-url>".to_string()
+}
+
+const fn is_scheme_byte(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.')
+}
+
+/// Sanitize a `reqwest::Error` so embedded URL credentials (including SOCKS5 proxy credentials
+/// and origin-formatted URLs in nested `source()` errors) never leak into error strings,
+/// while preserving the root transport/OS cause (e.g. connection refused, timed out) for diagnosis.
 pub(crate) fn sanitize_reqwest_error(err: &reqwest::Error) -> String {
+    use std::error::Error as StdError;
+
     let mut msg = err.to_string();
+    let mut deepest: Option<String> = None;
+    let mut current = err.source();
+    let mut depth = 0usize;
+    while let Some(src) = current
+        && depth < 8
+    {
+        deepest = Some(src.to_string());
+        current = src.source();
+        depth += 1;
+    }
+    if let Some(root) = deepest
+        && !root.is_empty()
+        && !msg.contains(&root)
+    {
+        msg.push_str(": ");
+        msg.push_str(&root);
+    }
     if let Some(url) = err.url()
         && (!url.username().is_empty() || url.password().is_some())
     {
@@ -335,7 +455,7 @@ pub(crate) fn sanitize_reqwest_error(err: &reqwest::Error) -> String {
         let redacted = redact_url(raw);
         msg = msg.replace(raw, &redacted);
     }
-    msg
+    redact_embedded_urls(&msg)
 }
 
 /// Compute the Electrum 1.4 scripthash for `script`: byte-reversed `SHA-256(scriptPubKey)` lowercase hex.
@@ -581,9 +701,12 @@ pub(crate) fn build_http_client(
         let _ = (is_https, tls_verify);
     }
 
-    builder
-        .build()
-        .map_err(|e| BlockchainError::Transport(format!("failed to build HTTP client: {e}")))
+    builder.build().map_err(|e| {
+        BlockchainError::Transport(format!(
+            "failed to build HTTP client: {}",
+            sanitize_reqwest_error(&e)
+        ))
+    })
 }
 
 #[cfg(test)]
@@ -679,5 +802,51 @@ mod tests {
         let red = redact_url("http://rpcuser:rpcsecret@127.0.0.1:8332/");
         assert!(!red.contains("rpcsecret"));
         assert!(!red.contains("rpcuser"));
+
+        let cases = [
+            "proxy failed: socks5h://toruser:p,s;e(c)ret@127.0.0.1:9050/ (timeout)",
+            "error contacting (http://alice:p,secret@127.0.0.1:8332/)",
+            "ipv6 [http://bob:h(u)nter2@[::1]:8332/wallet]",
+            "origin only https://carol:s;3cr3t@node.local:8443",
+        ];
+        for raw in cases {
+            let clean = redact_embedded_urls(raw);
+            for leaked in [
+                "p,s;e(c)ret",
+                "p,secret",
+                "h(u)nter2",
+                "s;3cr3t",
+                "toruser",
+                "alice",
+                "bob",
+                "carol",
+            ] {
+                assert!(!clean.contains(leaked), "leaked {leaked} in: {clean}");
+            }
+            assert!(clean.contains("REDACTED"), "expected REDACTED in: {clean}");
+        }
+        assert!(redact_embedded_urls("ipv6 [http://bob:pw@[::1]:8332/]").contains("[::1]:8332"));
+    }
+
+    #[tokio::test]
+    async fn sanitize_reqwest_error_preserves_root_cause_and_redacts_credentials() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        drop(listener);
+
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let url = format!("http://alice:super-secret-rpc-pass@127.0.0.1:{port}/");
+        let err = client.get(&url).send().await.unwrap_err();
+        let sanitized = sanitize_reqwest_error(&err);
+        assert!(
+            !sanitized.contains("super-secret-rpc-pass"),
+            "password leaked: {sanitized}"
+        );
+        assert!(!sanitized.contains("alice"), "username leaked: {sanitized}");
+        assert!(
+            sanitized.to_ascii_lowercase().contains("refused")
+                || sanitized.to_ascii_lowercase().contains("os error"),
+            "root OS cause missing: {sanitized}"
+        );
     }
 }

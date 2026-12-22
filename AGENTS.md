@@ -81,16 +81,26 @@ House rules: `~/programming/AGENTS.md`. User-facing summary: `README.md`.
     crates/pathfinder-server/src/
       lib.rs          Library exports (`build_router`, `AppState`, `ServerBackend`, `SecurityPolicy`)
       main.rs         Binary entry point (`pathfinder-server`), bind safety guard, graceful shutdown
-      config.rs       Clap CLI/env config, non-loopback opt-in, strict token/origin validation, limits
+      config.rs       Clap CLI/env config, `--public-mode`, non-loopback opt-in, strict validation
       backend.rs      Sovereign-first backend factory, `SharedDataSource`, coalesced concurrent health probe
-      error.rs        Sanitized `ErrorEnvelope` JSON responses with RFC 3986 URL credential redaction
-      security.rs     Anti-DNS-rebinding `Host`, strict `Origin`/`Sec-Fetch-Site`, SHA-256 `ct_eq` Bearer auth
+      error.rs        Sanitized `ErrorEnvelope` JSON responses delegating to `pathfinder_net::redact_embedded_urls`
+      security.rs     Anti-DNS-rebinding `Host`, route-scoped UI/API CSP, `Origin`/`Sec-Fetch-Site`, Bearer auth
       state.rs        Shared `AppState` with bounded trace and audit concurrency semaphores
-      routes.rs       `/api/v1/{health,audit,psbt,plan,trace,trace/stream}` (SSE cancel, `spawn_blocking`)
+      routes.rs       `/api/v1/{health,audit,psbt,plan,trace,trace/stream}` (SSE cancel, `--public-mode` guards)
+      ui.rs           Embedded zero-CDN Web UI static routes (`/` & `/assets/*`) via `include_str!`
+    crates/pathfinder-server/ui/
+      index.html      Full-screen (`100dvh`) 4-workspace Observatory shell (Trace, Audit, PSBT, Planner)
+      styles.css      Restrained obsidian/slate monochrome design system + 4 semantic accents (dark/light)
+      api.js          Fetch/SSE streaming client (`AbortController`), in-memory Bearer token, XSS-safe DOM/SVG
+      app.js          Workspace tabs, Smart Omnibox auto-router, live node capabilities & auth popover
+      trace.js        Layered pan/zoom SVG UTXO DAG, live SSE HUD, opt-in sovereign Watch mode, peel collapse
+      audit.js        3-layer privacy report, interactive I/O Flow SVG, Boltzmann heatmap, PSBT truth diff
+      psbt_plan.js    Offline binary `.psbt` drag-and-drop checker & BIP-329 Privacy Islands simulator
+      samples.js      Consensus-verified offline demo fixtures (peel chain + CoinJoin, audit, PSBT, planner)
     crates/pathfinder-server/tests/
-      server_suite.rs Integration & adversarial tests (CSRF/Host/Bearer, mock RPC, SSE cancel, binary PSBT)
+      server_suite.rs Integration & adversarial tests (UI CSP/auth, `--public-mode`, demos, CSRF/Host/SSE)
 
-Planned next: interactive node web UI and Start9/Umbrel packaging.
+Planned next: Start9 / Umbrel / Docker packaging and `wehodlbtc.com` integration.
 
 ## Verification Gates
 

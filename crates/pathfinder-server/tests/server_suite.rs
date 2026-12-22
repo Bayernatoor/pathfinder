@@ -1021,3 +1021,431 @@ async fn adversarial_csrf_media_type_json_envelopes_url_differential_and_wrong_c
     );
     mock.abort();
 }
+
+#[tokio::test]
+async fn embedded_web_ui_serves_assets_with_strict_csp_and_scoped_auth() {
+    let bind = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 3030);
+    let policy = SecurityPolicy::for_bind(
+        bind,
+        &["pathfinder.wehodlbtc.com".to_string()],
+        &[],
+        Some("top-secret-token".to_string()),
+    );
+    let app = build_router(AppState::new(
+        ServerBackend::offline(Network::Bitcoin),
+        policy,
+        ServerLimits::default(),
+    ));
+
+    let assets = [
+        ("/", "text/html"),
+        ("/favicon.svg", "image/svg+xml"),
+        ("/assets/styles.css", "text/css"),
+        ("/assets/api.js", "text/javascript"),
+        ("/assets/samples.js", "text/javascript"),
+        ("/assets/audit.js", "text/javascript"),
+        ("/assets/trace.js", "text/javascript"),
+        ("/assets/psbt_plan.js", "text/javascript"),
+        ("/assets/app.js", "text/javascript"),
+    ];
+
+    for (uri, expected_ct) in assets {
+        // Static UI routes remain loadable without Bearer token and on cross-site top-level
+        // navigation (e.g. clicking a link from wehodlbtc.com to pathfinder.wehodlbtc.com).
+        let resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(uri)
+                    .header(header::HOST, "pathfinder.wehodlbtc.com")
+                    .header("sec-fetch-site", "cross-site")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK, "asset {uri}");
+        let ct = resp
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .unwrap()
+            .to_str()
+            .unwrap();
+        assert!(ct.starts_with(expected_ct), "{uri} ct={ct}");
+        let csp = resp
+            .headers()
+            .get(header::CONTENT_SECURITY_POLICY)
+            .unwrap()
+            .to_str()
+            .unwrap();
+        assert!(csp.contains("script-src 'self';"), "{csp}");
+        assert!(csp.contains("style-src 'self';"), "{csp}");
+        assert!(csp.contains("object-src 'none';"), "{csp}");
+        assert!(!csp.contains("unsafe-inline"), "{csp}");
+        assert!(!csp.contains("wasm-unsafe-eval"), "{csp}");
+        assert!(csp.contains("frame-ancestors 'none'"), "{csp}");
+    }
+
+    // Unknown paths under /assets/* are NOT exempted from Bearer auth or API CSP.
+    let unknown_asset = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/assets/nonexistent.js")
+                .header(header::HOST, "pathfinder.wehodlbtc.com")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(unknown_asset.status(), StatusCode::UNAUTHORIZED);
+
+    // DNS rebinding Host check still blocks static UI routes.
+    let bad_host = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/")
+                .header(header::HOST, "evil.example")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(bad_host.status(), StatusCode::FORBIDDEN);
+
+    // /api/v1/* still keeps default-src 'none', Sec-Fetch-Site blocking, and Bearer enforcement.
+    let api_unauth = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/v1/health")
+                .header(header::HOST, "pathfinder.wehodlbtc.com")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(api_unauth.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        api_unauth
+            .headers()
+            .get(header::CONTENT_SECURITY_POLICY)
+            .unwrap(),
+        "default-src 'none'; frame-ancestors 'none'"
+    );
+
+    let api_cross = app
+        .oneshot(
+            Request::builder()
+                .uri("/api/v1/health")
+                .header(header::HOST, "pathfinder.wehodlbtc.com")
+                .header("sec-fetch-site", "cross-site")
+                .header(header::AUTHORIZATION, "Bearer top-secret-token")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(api_cross.status(), StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn public_mode_disables_psbt_and_plan_and_clamps_sovereign_trace_caps() {
+    let (tx, prevouts) = sample_tx_and_prevouts();
+    let rtx = ResolvedTransaction::from_tx_and_prevouts(
+        tx.clone(),
+        prevouts.clone(),
+        TxStatus::Confirmed {
+            block_height: 850_000,
+            block_time: 1_700_000_000,
+            block_hash: None,
+            confirmations: Some(10),
+        },
+        Network::Bitcoin,
+    );
+    let seed_txid = rtx.txid;
+    let sovereign = Arc::new(InMemoryDataSource::from_transactions(
+        Network::Bitcoin,
+        Some(850_010),
+        vec![rtx],
+    ));
+    let bind = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 3030);
+    let limits = ServerLimits {
+        public_mode: true,
+        allow_unbounded_public: false,
+        ..ServerLimits::default()
+    };
+    let app = build_router(AppState::new(
+        ServerBackend::from_data_source(sovereign),
+        SecurityPolicy::for_bind(bind, &[], &[], None),
+        limits,
+    ));
+
+    // 1. Health reports public_mode = true.
+    let health_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/v1/health")
+                .header(header::HOST, "127.0.0.1:3030")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(health_resp.status(), StatusCode::OK);
+    let health_json: Value = serde_json::from_str(&body_string(health_resp).await).unwrap();
+    assert_eq!(health_json["public_mode"], true);
+    assert_eq!(health_json["enforce_public_trace_caps"], true);
+
+    // 2. PSBT (JSON + binary) and Planner endpoints return 403 public_mode_offline_only.
+    let mut psbt = Psbt::from_unsigned_tx(tx).unwrap();
+    psbt.inputs[0].witness_utxo = prevouts[0].clone();
+
+    let psbt_json_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/api/v1/psbt")
+                .header(header::HOST, "127.0.0.1:3030")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({"psbt": psbt.to_string()}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(psbt_json_resp.status(), StatusCode::FORBIDDEN);
+    let err: Value = serde_json::from_str(&body_string(psbt_json_resp).await).unwrap();
+    assert_eq!(err["error"]["code"], "public_mode_offline_only");
+
+    let psbt_bin_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/api/v1/psbt")
+                .header(header::HOST, "127.0.0.1:3030")
+                .header(header::CONTENT_TYPE, "application/octet-stream")
+                .body(Body::from(psbt.serialize()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(psbt_bin_resp.status(), StatusCode::FORBIDDEN);
+
+    let plan_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/api/v1/plan")
+                .header(header::HOST, "127.0.0.1:3030")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({"utxos": []}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(plan_resp.status(), StatusCode::FORBIDDEN);
+    let err: Value = serde_json::from_str(&body_string(plan_resp).await).unwrap();
+    assert_eq!(err["error"]["code"], "public_mode_offline_only");
+
+    // 3. Even on a sovereign backend, public_mode rejects BIP-329 uploads on /trace and enforces public_safe() caps.
+    let bip329_trace = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/api/v1/trace")
+                .header(header::HOST, "127.0.0.1:3030")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({
+                        "seed": seed_txid.to_string(),
+                        "bip329_jsonl": format!("{{\"type\":\"tx\",\"ref\":\"{seed_txid}\",\"label\":\"Personal\"}}\n"),
+                        "config": {"max_depth": 2}
+                    })
+                    .to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(bip329_trace.status(), StatusCode::FORBIDDEN);
+    let err: Value = serde_json::from_str(&body_string(bip329_trace).await).unwrap();
+    assert_eq!(err["error"]["code"], "public_mode_offline_only");
+
+    let too_deep = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/api/v1/trace")
+                .header(header::HOST, "127.0.0.1:3030")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({"seed": seed_txid.to_string(), "config": {"max_depth": 5}}).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(too_deep.status(), StatusCode::BAD_REQUEST);
+
+    let ok_depth = app
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/api/v1/trace")
+                .header(header::HOST, "127.0.0.1:3030")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    json!({"seed": seed_txid.to_string(), "config": {"max_depth": 2}}).to_string(),
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(ok_depth.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn embedded_ui_samples_pass_all_server_endpoints_end_to_end() {
+    let app = build_router(AppState::offline(Network::Bitcoin));
+    let samples_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/assets/samples.js")
+                .header(header::HOST, "127.0.0.1:3030")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(samples_resp.status(), StatusCode::OK);
+    let js = body_string(samples_resp).await;
+
+    let extract_export = |name: &str| -> Value {
+        let needle = format!("export const {name} = ");
+        let start = js
+            .find(&needle)
+            .unwrap_or_else(|| panic!("missing export {name}"));
+        let rest = &js[start + needle.len()..];
+        let end = rest
+            .find(";\n")
+            .unwrap_or_else(|| panic!("unterminated export {name}"));
+        serde_json::from_str(&rest[..end]).unwrap_or_else(|e| panic!("invalid JSON in {name}: {e}"))
+    };
+
+    // 1. SAMPLE_TRACE produces a full bidirectional graph with peel chain & CoinJoin barrier.
+    let sample_trace = extract_export("SAMPLE_TRACE");
+    let trace_req = json!({
+        "seed": sample_trace["seed"],
+        "bundle": sample_trace["bundle"],
+        "bip329_jsonl": sample_trace["bip329_jsonl"],
+        "config": {"direction": "bidirectional", "max_depth": 4}
+    });
+    let trace_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/api/v1/trace")
+                .header(header::HOST, "127.0.0.1:3030")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(trace_req.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(trace_resp.status(), StatusCode::OK);
+    let trace_graph: TraceGraph = serde_json::from_str(&body_string(trace_resp).await).unwrap();
+    assert!(trace_graph.nodes.len() >= 5);
+    assert!(
+        !trace_graph.peel_chains.is_empty(),
+        "demo trace should contain a peel chain"
+    );
+    assert!(
+        trace_graph.nodes.values().any(|n| n.is_coinjoin_barrier),
+        "demo trace should include a CoinJoin barrier"
+    );
+
+    // 2. SAMPLE_AUDIT succeeds with computed Boltzmann matrix.
+    let sample_audit = extract_export("SAMPLE_AUDIT");
+    let audit_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/api/v1/audit")
+                .header(header::HOST, "127.0.0.1:3030")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(sample_audit.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(audit_resp.status(), StatusCode::OK);
+    let audit_rep: AuditReport = serde_json::from_str(&body_string(audit_resp).await).unwrap();
+    assert!(!audit_rep.findings.is_empty());
+
+    // 3. SAMPLE_PSBT succeeds with verified pre-broadcast ground truth change.
+    let sample_psbt = extract_export("SAMPLE_PSBT");
+    let psbt_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/api/v1/psbt")
+                .header(header::HOST, "127.0.0.1:3030")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(sample_psbt.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(psbt_resp.status(), StatusCode::OK);
+    let psbt_rep: Value = serde_json::from_str(&body_string(psbt_resp).await).unwrap();
+    assert_eq!(psbt_rep["perspective"], "pre_broadcast_psbt");
+
+    // 4. SAMPLE_PLANNER discovers islands and reports KYC/CoinJoin tag crossings.
+    let sample_planner = extract_export("SAMPLE_PLANNER");
+    let outpoints: Vec<Value> = sample_planner["utxos"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|u| u["outpoint"].clone())
+        .collect();
+    let plan_req = json!({
+        "utxos": sample_planner["utxos"],
+        "bip329_jsonl": sample_planner["bip329_jsonl"],
+        "selected_outpoints": outpoints,
+        "target_fee_rate_sat_vb": 5.0,
+        "future_fee_rate_sat_vb": 50.0,
+        "destination_script_class": "p2wpkh"
+    });
+    let plan_resp = app
+        .oneshot(
+            Request::builder()
+                .method(Method::POST)
+                .uri("/api/v1/plan")
+                .header(header::HOST, "127.0.0.1:3030")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(plan_req.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(plan_resp.status(), StatusCode::OK);
+    let plan_json: Value = serde_json::from_str(&body_string(plan_resp).await).unwrap();
+    assert!(plan_json["islands"].as_array().unwrap().len() >= 3);
+    assert!(
+        !plan_json["plan"]["tag_crossings"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+}

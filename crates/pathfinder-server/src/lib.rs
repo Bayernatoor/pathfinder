@@ -16,6 +16,7 @@ pub mod error;
 pub mod routes;
 pub mod security;
 pub mod state;
+pub mod ui;
 
 pub use backend::{BackendHealthSnapshot, ServerBackend};
 pub use config::{

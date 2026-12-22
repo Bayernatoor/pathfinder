@@ -5,7 +5,7 @@ use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use pathfinder_core::BlockchainError;
 use pathfinder_graph::TraceError;
-use pathfinder_net::redact_url;
+use pathfinder_net::redact_embedded_urls;
 use serde::Serialize;
 
 /// Structured JSON envelope returned for all HTTP errors.
@@ -36,8 +36,10 @@ pub enum ApiError {
     },
     /// Missing or invalid Bearer API token (`401 Unauthorized`).
     Unauthorized(String),
-    /// Disallowed `Host`, `Origin`, or `Sec-Fetch-Site` header (`403 Forbidden`).
+    /// Disallowed `Host`, `Origin`, `Sec-Fetch-Site`, or disabled public-mode endpoint (`403 Forbidden`).
     Forbidden(String),
+    /// Public-mode restriction blocking sensitive uploads (`403 Forbidden` with stable code).
+    PublicModeDisabled(String),
     /// Requested route, transaction, or resource was not found (`404 Not Found`).
     NotFound(String),
     /// HTTP method not allowed for route (`405 Method Not Allowed`).
@@ -110,6 +112,11 @@ impl ApiError {
                 sanitize_error_text(msg),
             ),
             Self::Forbidden(msg) => (StatusCode::FORBIDDEN, "forbidden", sanitize_error_text(msg)),
+            Self::PublicModeDisabled(msg) => (
+                StatusCode::FORBIDDEN,
+                "public_mode_offline_only",
+                sanitize_error_text(msg),
+            ),
             Self::NotFound(msg) => (StatusCode::NOT_FOUND, "not_found", sanitize_error_text(msg)),
             Self::MethodNotAllowed(msg) => (
                 StatusCode::METHOD_NOT_ALLOWED,
@@ -192,80 +199,6 @@ pub fn sanitize_error_text(raw: &str) -> String {
     out
 }
 
-/// Scan `raw` for every `scheme://...` URL (even when immediately preceded by punctuation like
-/// `error:http://...` or `url=https://...`) and redact any userinfo credentials cleanly.
-fn redact_embedded_urls(raw: &str) -> String {
-    if !raw.contains("://") {
-        return raw.to_string();
-    }
-
-    let bytes = raw.as_bytes();
-    let mut out = String::with_capacity(raw.len());
-    let mut cursor = 0usize;
-
-    while let Some(rel_sep) = raw[cursor..].find("://") {
-        let sep_pos = cursor + rel_sep;
-
-        // Walk backwards across valid RFC 3986 scheme bytes (`[A-Za-z0-9+.-]`, stopping at `:`).
-        let mut scheme_start = sep_pos;
-        while scheme_start > cursor && is_scheme_byte(bytes[scheme_start - 1]) {
-            scheme_start -= 1;
-        }
-        // RFC 3986 schemes must begin with an ASCII letter.
-        while scheme_start < sep_pos && !bytes[scheme_start].is_ascii_alphabetic() {
-            scheme_start += 1;
-        }
-
-        if scheme_start == sep_pos {
-            // Bare `://` without a valid scheme prefix; emit through separator and continue.
-            out.push_str(&raw[cursor..sep_pos + 3]);
-            cursor = sep_pos + 3;
-            continue;
-        }
-
-        // Walk forward from `sep_pos + 3` until a URL delimiter.
-        let mut url_end = sep_pos + 3;
-        while url_end < bytes.len() && !is_url_delimiter(bytes[url_end]) {
-            url_end += 1;
-        }
-
-        out.push_str(&raw[cursor..scheme_start]);
-        let candidate = &raw[scheme_start..url_end];
-        let redacted = redact_single_url(candidate);
-        out.push_str(&redacted);
-        cursor = url_end;
-    }
-
-    out.push_str(&raw[cursor..]);
-    out
-}
-
-fn redact_single_url(candidate: &str) -> String {
-    let via_parser = redact_url(candidate);
-    // Belt-and-suspenders: if `redact_url` fell back to `<invalid-url>` or kept an `@` inside
-    // the authority section, strip any `userinfo@` segment explicitly.
-    if let Some((scheme, rest)) = via_parser.split_once("://") {
-        let auth_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
-        let (auth, tail) = rest.split_at(auth_end);
-        if let Some((_, host_part)) = auth.rsplit_once('@') {
-            return format!("{scheme}://[REDACTED]@{host_part}{tail}");
-        }
-    }
-    via_parser
-}
-
-const fn is_scheme_byte(b: u8) -> bool {
-    b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.')
-}
-
-const fn is_url_delimiter(b: u8) -> bool {
-    b.is_ascii_whitespace()
-        || matches!(
-            b,
-            b'\'' | b'"' | b'<' | b'>' | b'(' | b')' | b'[' | b']' | b'{' | b'}' | b',' | b';'
-        )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -275,17 +208,17 @@ mod tests {
         let cases = [
             "failed contacting (http://user:secret@192.168.8.131:8332/)\n\x1b[31mbad",
             "error:http://rpcuser:s3cr3t@127.0.0.1:8332/wallet",
-            "proxy:socks5h://toruser:torpass@127.0.0.1:9050",
-            "url=https://alice:hunter2@node.local:8443/api",
-            "[http://u:p@10.0.0.5:8332]",
+            "proxy:socks5h://toruser:tor,pass;1@127.0.0.1:9050",
+            "url=https://alice:h(u)nter2@[::1]:8443/api",
+            "[http://u:p,x@10.0.0.5:8332]",
         ];
         for raw in cases {
             let clean = sanitize_error_text(raw);
             assert!(!clean.contains("secret"), "leaked in: {clean}");
             assert!(!clean.contains("s3cr3t"), "leaked in: {clean}");
-            assert!(!clean.contains("torpass"), "leaked in: {clean}");
-            assert!(!clean.contains("hunter2"), "leaked in: {clean}");
-            assert!(!clean.contains(":p@"), "leaked in: {clean}");
+            assert!(!clean.contains("tor,pass"), "leaked in: {clean}");
+            assert!(!clean.contains("h(u)nter2"), "leaked in: {clean}");
+            assert!(!clean.contains("p,x"), "leaked in: {clean}");
             assert!(!clean.contains('\x1b'), "control char in: {clean}");
         }
     }

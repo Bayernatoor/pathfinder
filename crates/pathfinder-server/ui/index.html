@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Pathfinder — Bitcoin Privacy Observatory</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="stylesheet" href="/assets/styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- TOP COMMAND BAR -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <a href="#trace" class="brand" id="brand-home" title="Pathfinder Observatory">
+          <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 17 L9.5 11.5 L14 14.5 L20 7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+            <circle cx="4" cy="17" r="2" fill="currentColor" />
+            <circle cx="9.5" cy="11.5" r="2.4" class="brand-seed" />
+            <circle cx="14" cy="14.5" r="2" fill="currentColor" />
+            <circle cx="20" cy="7" r="2" class="brand-shield" />
+          </svg>
+          <span class="brand-name">PATHFINDER</span>
+        </a>
+
+        <form id="omnibox-form" class="omnibox" autocomplete="off">
+          <input
+            id="omnibox-input"
+            type="text"
+            spellcheck="false"
+            placeholder="Paste txid, txid:vout, raw tx hex, or Base64 PSBT..."
+            aria-label="Search transaction ID, outpoint, raw hex, or PSBT"
+          />
+          <button type="submit" class="btn btn-primary btn-sm" id="omnibox-submit">Inspect</button>
+        </form>
+      </div>
+
+      <nav class="mode-tabs" role="tablist" aria-label="Workspaces">
+        <button type="button" class="tab" data-tab="trace" role="tab" aria-selected="true">Trace Graph</button>
+        <button type="button" class="tab" data-tab="audit" role="tab" aria-selected="false">Audit</button>
+        <button type="button" class="tab" data-tab="psbt" role="tab" aria-selected="false">PSBT Pre-Flight</button>
+        <button type="button" class="tab" data-tab="plan" role="tab" aria-selected="false">Planner</button>
+      </nav>
+
+      <div class="topbar-right">
+        <button type="button" class="node-pill" id="node-pill" aria-expanded="false" aria-controls="node-popover">
+          <span class="status-dot" id="node-dot"></span>
+          <span id="node-pill-text" class="mono">Connecting...</span>
+        </button>
+        <button type="button" class="icon-btn" id="theme-toggle" title="Toggle light / dark theme" aria-label="Toggle theme">
+          <span id="theme-icon">◐</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- PUBLIC MODE POSTURE BAR -->
+    <div id="public-banner" class="public-banner hidden" role="status">
+      <span class="badge badge-caution">PUBLIC MODE</span>
+      <span>Shared observatory posture: traces use public-safe depth/node limits, Watch polling is off, and personal PSBT/BIP-329 uploads are disabled on the server.</span>
+    </div>
+
+    <!-- NODE & AUTH POPOVER -->
+    <aside id="node-popover" class="popover hidden" aria-label="Node Capabilities and Authentication">
+      <div class="popover-head">
+        <div>
+          <div class="popover-title" id="pop-backend">Backend Status</div>
+          <div class="popover-sub mono" id="pop-meta">—</div>
+        </div>
+        <button type="button" class="btn btn-ghost btn-xs" id="pop-refresh">Refresh</button>
+      </div>
+      <div id="pop-guidance" class="popover-guidance"></div>
+      <div id="pop-error" class="popover-error hidden"></div>
+      <div class="cap-grid" id="pop-caps"></div>
+      <div class="popover-auth">
+        <label class="field-label" for="bearer-input">Bearer API Token <span class="muted">(in-memory only)</span></label>
+        <div class="row gap-6">
+          <input id="bearer-input" type="password" placeholder="Optional if server requires auth" autocomplete="off" />
+          <button type="button" class="btn btn-sm" id="bearer-apply">Apply</button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- WORKSPACE 1: FULL-SCREEN TRACE GRAPH -->
+    <section id="view-trace" class="workspace workspace-trace active" role="tabpanel">
+      <aside id="trace-rail" class="rail">
+        <div class="rail-head">
+          <span class="rail-title">Trace Controls</span>
+          <div class="row gap-6">
+            <button type="button" class="btn btn-ghost btn-xs" id="trace-demo-btn" title="Load bidirectional peel-chain + CoinJoin barrier offline demo">Load Demo</button>
+            <button type="button" class="icon-btn icon-btn-sm" id="rail-collapse-btn" title="Collapse controls">‹</button>
+          </div>
+        </div>
+
+        <form id="trace-form" class="rail-body" autocomplete="off">
+          <div class="field">
+            <label class="field-label" for="trace-seed">Seed <span class="muted">(txid or txid:vout)</span></label>
+            <input id="trace-seed" type="text" class="mono" spellcheck="false" placeholder="64-hex txid or txid:vout" />
+          </div>
+
+          <div class="field">
+            <label class="field-label">Direction</label>
+            <div class="segmented" id="trace-dir-group">
+              <button type="button" class="seg-btn active" data-dir="bidirectional">Bidirectional</button>
+              <button type="button" class="seg-btn" data-dir="backward">Backward</button>
+              <button type="button" class="seg-btn" data-dir="forward" id="dir-forward-btn">Forward</button>
+            </div>
+            <div id="dir-hint" class="field-hint hidden"></div>
+          </div>
+
+          <div class="grid-2 gap-8">
+            <div class="field">
+              <label class="field-label" for="trace-depth">Max Depth <span id="trace-depth-val" class="mono">3</span></label>
+              <input id="trace-depth" type="range" min="0" max="8" value="3" />
+            </div>
+            <div class="field">
+              <label class="field-label" for="trace-max-nodes">Max Nodes</label>
+              <input id="trace-max-nodes" type="number" class="mono" min="1" max="1000" value="120" />
+            </div>
+          </div>
+
+          <div class="grid-2 gap-8">
+            <div class="field">
+              <label class="field-label" for="trace-follow">Follow Policy</label>
+              <select id="trace-follow">
+                <option value="all_branches">All Branches</option>
+                <option value="likely_change_and_deterministic">Change + Deterministic</option>
+                <option value="deterministic_only">Deterministic Only</option>
+              </select>
+            </div>
+            <div class="field">
+              <label class="field-label" for="trace-cluster">Clustering</label>
+              <select id="trace-cluster">
+                <option value="cioh_only">CIOH Only (Safe)</option>
+                <option value="cioh_and_high_confidence_change">CIOH + High-Conf Change</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="grid-2 gap-8">
+            <div class="field">
+              <label class="field-label" for="trace-min-sats">Min Value (sats)</label>
+              <input id="trace-min-sats" type="number" class="mono" min="0" step="1000" value="0" />
+            </div>
+            <div class="field">
+              <label class="field-label" for="trace-fanout">Hub Fanout Cap</label>
+              <input id="trace-fanout" type="number" class="mono" min="2" max="500" value="20" />
+            </div>
+          </div>
+
+          <label class="check-row">
+            <input id="trace-stop-cj" type="checkbox" checked />
+            <span>Stop at equal-output CoinJoin barriers</span>
+          </label>
+
+          <details class="drawer">
+            <summary>Local BIP-329 Labels &amp; Offline Bundle</summary>
+            <div class="drawer-body">
+              <div class="field">
+                <label class="field-label" for="trace-bip329">BIP-329 JSONL <span class="muted">(local annotation)</span></label>
+                <textarea id="trace-bip329" rows="3" class="mono" placeholder='{"type":"tx","ref":"...","label":"Exchange"}'></textarea>
+              </div>
+              <div class="field">
+                <label class="field-label" for="trace-bundle-file">Offline Trace Bundle (.json)</label>
+                <div class="row gap-6">
+                  <input id="trace-bundle-file" type="file" accept=".json,application/json" />
+                  <button type="button" class="btn btn-ghost btn-xs hidden" id="trace-bundle-clear">Clear</button>
+                </div>
+                <div id="trace-bundle-status" class="field-hint"></div>
+              </div>
+            </div>
+          </details>
+
+          <div class="row gap-8">
+            <button type="submit" class="btn btn-primary flex-1" id="trace-run-btn">Run Trace</button>
+            <button type="button" class="btn btn-danger hidden" id="trace-cancel-btn">Cancel</button>
+          </div>
+        </form>
+
+        <div class="rail-footer">
+          <div class="field-label">Export Graph</div>
+          <div class="export-row">
+            <button type="button" class="btn btn-xs" data-trace-export="json" disabled>JSON</button>
+            <button type="button" class="btn btn-xs" data-trace-export="csv" disabled>CSV</button>
+            <button type="button" class="btn btn-xs" data-trace-export="dot" disabled>DOT</button>
+            <button type="button" class="btn btn-xs" data-trace-export="mermaid" disabled>Mermaid</button>
+          </div>
+        </div>
+      </aside>
+
+      <!-- FULL-BLEED SVG STAGE -->
+      <main class="trace-stage">
+        <button type="button" class="rail-expand-btn hidden" id="rail-expand-btn" title="Show trace controls">› Controls</button>
+
+        <!-- FLOATING TOP HUD -->
+        <div class="stage-hud-top">
+          <div class="hud-group" id="trace-stats-hud">
+            <span class="hud-stat mono" id="hud-summary">Ready — paste a txid or load the bidirectional demo</span>
+          </div>
+
+          <div class="hud-group">
+            <label class="hud-toggle" title="Collapse linear change peel-chains into expandable super-nodes">
+              <input id="toggle-collapse" type="checkbox" />
+              <span>Collapse Peel Chains</span>
+            </label>
+            <label class="hud-toggle" title="Tint edges and node accents by discovered CIOH script cluster">
+              <input id="toggle-clusters" type="checkbox" />
+              <span>Clusters</span>
+            </label>
+            <div class="hud-divider"></div>
+            <div class="watch-control" id="watch-control">
+              <label class="hud-toggle" title="Re-check unspent/mempool frontier on interval and highlight new spends or confirmations">
+                <input id="toggle-watch" type="checkbox" disabled />
+                <span>Watch</span>
+              </label>
+              <select id="watch-interval" class="hud-select mono" aria-label="Watch polling interval" disabled>
+                <option value="15">15s</option>
+                <option value="30" selected>30s</option>
+                <option value="60">60s</option>
+              </select>
+              <span id="watch-status" class="watch-status mono hidden"></span>
+            </div>
+          </div>
+        </div>
+
+        <!-- LIVE SSE PROGRESS BAR -->
+        <div id="sse-hud" class="sse-hud hidden" role="status">
+          <span class="pulse-dot"></span>
+          <span id="sse-text" class="mono">Streaming waves...</span>
+          <button type="button" class="btn btn-xs btn-danger" id="sse-cancel-btn">Stop</button>
+        </div>
+
+        <!-- INTERACTIVE PAN/ZOOM SVG VIEWPORT -->
+        <div id="trace-canvas-wrap" class="canvas-wrap">
+          <svg id="trace-svg" class="trace-svg" role="img" aria-label="Interactive UTXO Trace Graph">
+            <defs>
+              <marker id="arrow-det" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                <path d="M 0 1.5 L 9 5 L 0 8.5 z" class="graph-arrow" />
+              </marker>
+            </defs>
+            <g id="trace-viewport"></g>
+          </svg>
+
+          <!-- EMPTY STATE -->
+          <div id="trace-empty" class="empty-overlay">
+            <div class="empty-card">
+              <h2>Interactive Multi-Hop UTXO Trace</h2>
+              <p class="muted">
+                Map funding ancestors and spending descendants in a layered left-to-right DAG.
+                Deterministic Boltzmann links render as solid edges; CoinJoin mixes and exchange hubs halt expansion automatically.
+              </p>
+              <div class="row gap-8 justify-center">
+                <button type="button" class="btn btn-primary" id="empty-demo-btn">Load Bidirectional Demo</button>
+                <button type="button" class="btn" id="empty-focus-seed">Enter TXID</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- FLOATING LEGEND & ZOOM CONTROLS -->
+        <div class="stage-hud-bottom">
+          <div class="legend">
+            <span class="legend-item"><span class="stripe stripe-seed"></span>Seed</span>
+            <span class="legend-item"><span class="stripe stripe-high"></span>High Exposure</span>
+            <span class="legend-item"><span class="stripe stripe-elevated"></span>Elevated</span>
+            <span class="legend-item"><span class="stripe stripe-strong"></span>Strong Ambiguity / CoinJoin</span>
+            <span class="legend-item"><span class="line-solid"></span>Deterministic</span>
+            <span class="legend-item"><span class="line-dashed"></span>Probabilistic</span>
+          </div>
+
+          <div class="zoom-controls">
+            <button type="button" class="btn btn-xs mono" id="zoom-out" title="Zoom out">−</button>
+            <button type="button" class="btn btn-xs mono" id="zoom-fit" title="Fit graph to screen">Fit</button>
+            <button type="button" class="btn btn-xs mono" id="zoom-in" title="Zoom in">+</button>
+          </div>
+        </div>
+
+        <!-- SLIDE-OVER NODE / EDGE INSPECTOR -->
+        <aside id="trace-inspector" class="inspector hidden" aria-label="Selected Node Inspector">
+          <div class="inspector-head">
+            <div>
+              <div class="inspector-title" id="insp-title">Transaction</div>
+              <div class="inspector-sub mono" id="insp-txid"></div>
+            </div>
+            <button type="button" class="icon-btn icon-btn-sm" id="insp-close" aria-label="Close inspector">✕</button>
+          </div>
+          <div id="insp-body" class="inspector-body"></div>
+        </aside>
+      </main>
+    </section>
+
+    <!-- WORKSPACE 2: SINGLE-TX PRIVACY AUDIT -->
+    <section id="view-audit" class="workspace workspace-scroll" role="tabpanel">
+      <div class="workspace-inner">
+        <div class="panel toolbar-panel">
+          <form id="audit-form" class="row gap-8 wrap" autocomplete="off">
+            <input id="audit-txid-input" type="text" class="mono flex-1" spellcheck="false" placeholder="Enter transaction ID (64 hex chars)..." />
+            <label class="check-row compact">
+              <input id="audit-ssr-bounds" type="checkbox" />
+              <span>SSR bounds</span>
+            </label>
+            <button type="submit" class="btn btn-primary" id="audit-run-btn">Run Audit</button>
+            <button type="button" class="btn" id="audit-demo-btn">Load Sample TX</button>
+          </form>
+
+          <details class="drawer mt-10">
+            <summary>Offline Raw Transaction Hex + Optional Prevouts JSON</summary>
+            <form id="audit-hex-form" class="drawer-body" autocomplete="off">
+              <div class="field">
+                <label class="field-label" for="audit-raw-hex">Raw Consensus Hex</label>
+                <textarea id="audit-raw-hex" rows="3" class="mono" placeholder="020000000001..."></textarea>
+              </div>
+              <div class="grid-2 gap-8">
+                <div class="field">
+                  <label class="field-label" for="audit-prevouts">Optional Prevouts JSON <span class="muted">(Vec&lt;Option&lt;TxOut&gt;&gt;)</span></label>
+                  <textarea id="audit-prevouts" rows="2" class="mono" placeholder='[{"value":300000,"script_pubkey":"0014..."}]'></textarea>
+                </div>
+                <div class="field">
+                  <label class="field-label" for="audit-network">Network</label>
+                  <select id="audit-network">
+                    <option value="mainnet">Mainnet</option>
+                    <option value="signet">Signet</option>
+                    <option value="testnet">Testnet3</option>
+                    <option value="testnet4">Testnet4</option>
+                    <option value="regtest">Regtest</option>
+                  </select>
+                </div>
+              </div>
+              <button type="submit" class="btn btn-primary btn-sm">Audit Raw Hex Offline</button>
+            </form>
+          </details>
+        </div>
+
+        <div id="audit-error" class="alert alert-danger hidden"></div>
+        <div id="audit-content"></div>
+      </div>
+    </section>
+
+    <!-- WORKSPACE 3: OFFLINE PSBT PRE-FLIGHT -->
+    <section id="view-psbt" class="workspace workspace-scroll" role="tabpanel">
+      <div class="workspace-inner">
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>Offline BIP-174 PSBT Pre-Flight Checker</h2>
+              <p class="muted">Compare what your wallet knows cryptographically against what an outside on-chain observer sees before you sign or broadcast.</p>
+            </div>
+            <button type="button" class="btn" id="psbt-demo-btn">Load Sample PSBT</button>
+          </div>
+
+          <div id="psbt-public-notice" class="alert alert-caution hidden"></div>
+
+          <div id="psbt-dropzone" class="dropzone" tabindex="0">
+            <div class="dropzone-text">Drop a binary <code>.psbt</code> file here, or paste Base64 / hex below</div>
+            <input id="psbt-file-input" type="file" accept=".psbt,application/octet-stream,text/plain" />
+          </div>
+
+          <form id="psbt-form" class="stack gap-10 mt-10" autocomplete="off">
+            <textarea id="psbt-text" rows="4" class="mono" spellcheck="false" placeholder="cHNidP8BA... (Base64 or hex BIP-174 PSBT)"></textarea>
+            <div class="row gap-8 wrap">
+              <div class="field compact-field">
+                <label class="field-label" for="psbt-network">Network</label>
+                <select id="psbt-network">
+                  <option value="mainnet">Mainnet</option>
+                  <option value="signet">Signet</option>
+                  <option value="testnet">Testnet3</option>
+                  <option value="testnet4">Testnet4</option>
+                  <option value="regtest">Regtest</option>
+                </select>
+              </div>
+              <div class="field compact-field">
+                <label class="field-label" for="psbt-tip">Optional Tip Height</label>
+                <input id="psbt-tip" type="number" class="mono" min="0" placeholder="e.g. 980550" />
+              </div>
+              <button type="submit" class="btn btn-primary self-end" id="psbt-run-btn">Inspect PSBT</button>
+            </div>
+          </form>
+        </div>
+
+        <div id="psbt-error" class="alert alert-danger hidden"></div>
+        <div id="psbt-content"></div>
+      </div>
+    </section>
+
+    <!-- WORKSPACE 4: BIP-329 PRIVACY ISLANDS & CONSOLIDATION PLANNER -->
+    <section id="view-plan" class="workspace workspace-scroll" role="tabpanel">
+      <div class="workspace-inner">
+        <div class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>BIP-329 Privacy Islands &amp; Consolidation Planner</h2>
+              <p class="muted">Inspect existing on-chain UTXO clusters and simulate consolidation fees vs. KYC / CoinJoin contamination before building a spend.</p>
+            </div>
+            <button type="button" class="btn" id="plan-demo-btn">Load Sample Wallet</button>
+          </div>
+
+          <div id="plan-public-notice" class="alert alert-caution hidden"></div>
+
+          <div class="grid-2 gap-12 mt-10">
+            <div class="field">
+              <label class="field-label" for="plan-utxos">Wallet UTXO Inventory JSON <span class="muted">(Vec&lt;WalletUtxo&gt;)</span></label>
+              <textarea id="plan-utxos" rows="5" class="mono" spellcheck="false" placeholder='[{"outpoint":"txid:0","value_sats":150000,"script_class":"p2wpkh",...}]'></textarea>
+            </div>
+            <div class="field">
+              <label class="field-label" for="plan-bip329">Optional BIP-329 JSONL Labels</label>
+              <textarea id="plan-bip329" rows="5" class="mono" spellcheck="false" placeholder='{"type":"output","ref":"txid:0","label":"Exchange withdrawal"}'></textarea>
+            </div>
+          </div>
+
+          <div class="row gap-8 mt-10 wrap">
+            <button type="button" class="btn btn-primary" id="plan-discover-btn">Discover Privacy Islands</button>
+            <div class="field compact-field">
+              <label class="field-label" for="plan-fee-now">Fee Today (sat/vB)</label>
+              <input id="plan-fee-now" type="number" class="mono" min="0" step="0.5" value="5" />
+            </div>
+            <div class="field compact-field">
+              <label class="field-label" for="plan-fee-future">Future High-Fee (sat/vB)</label>
+              <input id="plan-fee-future" type="number" class="mono" min="0" step="1" value="50" />
+            </div>
+            <div class="field compact-field">
+              <label class="field-label" for="plan-dest-script">Destination Script</label>
+              <select id="plan-dest-script">
+                <option value="p2wpkh">P2WPKH (Native SegWit)</option>
+                <option value="p2tr">P2TR (Taproot)</option>
+                <option value="p2wsh">P2WSH</option>
+                <option value="p2sh">P2SH</option>
+                <option value="p2pkh">P2PKH</option>
+              </select>
+            </div>
+            <button type="button" class="btn self-end" id="plan-sim-btn" disabled>Simulate Selected Consolidation</button>
+          </div>
+        </div>
+
+        <div id="plan-error" class="alert alert-danger hidden"></div>
+        <div id="plan-content" class="plan-layout"></div>
+      </div>
+    </section>
+
+    <!-- TOAST NOTIFICATIONS -->
+    <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
+  </div>
+
+  <script type="module" src="/assets/app.js"></script>
+</body>
+</html>
