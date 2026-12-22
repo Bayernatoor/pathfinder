@@ -1,0 +1,1299 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Pathfinder Architecture &amp; Holistic Workspace Guide</title>
+<style>
+  :root {
+    --bg: #0d1117;
+    --surface: #161b22;
+    --surface-2: #1c222b;
+    --border: #30363d;
+    --text: #e6edf3;
+    --muted: #8b949e;
+    --accent: #f7931a;
+    --accent-soft: rgba(247, 147, 26, 0.14);
+    --green: #3fb950;
+    --green-soft: rgba(63, 185, 80, 0.14);
+    --blue: #58a6ff;
+    --blue-soft: rgba(88, 166, 255, 0.14);
+    --purple: #bc8cff;
+    --purple-soft: rgba(188, 140, 255, 0.14);
+    --amber: #d29922;
+    --amber-soft: rgba(210, 153, 34, 0.14);
+    --red: #f85149;
+    --red-soft: rgba(248, 81, 73, 0.14);
+    --code-bg: #0b0f14;
+    --radius: 10px;
+    --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg: #f6f8fa;
+      --surface: #ffffff;
+      --surface-2: #f0f3f6;
+      --border: #d0d7de;
+      --text: #1f2328;
+      --muted: #57606a;
+      --accent: #d97706;
+      --accent-soft: rgba(217, 119, 6, 0.12);
+      --green: #1a7f37;
+      --green-soft: rgba(26, 127, 55, 0.10);
+      --blue: #0969da;
+      --blue-soft: rgba(9, 105, 218, 0.10);
+      --purple: #8250df;
+      --purple-soft: rgba(130, 80, 223, 0.10);
+      --amber: #9a6700;
+      --amber-soft: rgba(154, 103, 0, 0.10);
+      --red: #cf222e;
+      --red-soft: rgba(207, 34, 46, 0.10);
+      --code-bg: #eef2f6;
+    }
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.6;
+  }
+  .layout {
+    max-width: 1220px;
+    margin: 0 auto;
+    padding: 28px 24px 64px;
+    display: grid;
+    grid-template-columns: 230px minmax(0, 1fr);
+    gap: 28px;
+    align-items: start;
+  }
+  /* Sticky sidebar navigation */
+  nav.toc {
+    position: sticky;
+    top: 20px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  nav.toc .toc-brand {
+    font-weight: 800;
+    font-size: 14px;
+    letter-spacing: 0.02em;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 4px;
+  }
+  nav.toc .brand-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--accent);
+  }
+  nav.toc .toc-group {
+    font-size: 10.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+    margin-top: 10px;
+  }
+  nav.toc a {
+    color: var(--muted);
+    text-decoration: none;
+    font-size: 12.5px;
+    padding: 4px 8px;
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    transition: background 0.15s, color 0.15s;
+  }
+  nav.toc a:hover {
+    background: var(--surface-2);
+    color: var(--text);
+  }
+  .dot-done, .dot-next, .dot-plan {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+  .dot-done { background: var(--green); }
+  .dot-next { background: var(--accent); }
+  .dot-plan { background: var(--muted); }
+
+  main {
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+    min-width: 0;
+  }
+  .hero {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 24px 26px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .hero h1 {
+    margin: 0;
+    font-size: 26px;
+    line-height: 1.2;
+    letter-spacing: -0.02em;
+  }
+  .hero p {
+    margin: 0;
+    color: var(--muted);
+    max-width: 78ch;
+  }
+  .kpi-row {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .kpi {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 12px;
+  }
+  .kpi-label {
+    font-size: 10.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--muted);
+    font-weight: 700;
+  }
+  .kpi-val {
+    font-family: var(--font-mono);
+    font-size: 15px;
+    font-weight: 700;
+    margin-top: 2px;
+  }
+
+  section.card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 22px 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .sec-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 12px;
+  }
+  .sec-head h2 {
+    margin: 0;
+    font-size: 18px;
+    letter-spacing: -0.01em;
+  }
+  .sec-sub {
+    margin: 2px 0 0;
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+  h3 {
+    margin: 6px 0 2px;
+    font-size: 14px;
+    letter-spacing: 0.01em;
+  }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 700;
+    padding: 3px 9px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .pill-done { background: var(--green-soft); color: var(--green); border-color: var(--green); }
+  .pill-next { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
+  .pill-plan { background: var(--surface-2); color: var(--muted); border-color: var(--border); }
+  .pill-blue { background: var(--blue-soft); color: var(--blue); border-color: var(--blue); }
+  .pill-purple { background: var(--purple-soft); color: var(--purple); border-color: var(--purple); }
+  .pill-warn { background: var(--amber-soft); color: var(--amber); border-color: var(--amber); }
+
+  .grid-2 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .grid-3 {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .box {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .box-title {
+    font-weight: 700;
+    font-size: 13px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .muted { color: var(--muted); font-size: 12.5px; }
+  code {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    background: var(--code-bg);
+    border: 1px solid var(--border);
+    padding: 1px 5px;
+    border-radius: 4px;
+  }
+  pre {
+    margin: 0;
+    background: var(--code-bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px 14px;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    overflow-x: auto;
+    line-height: 1.5;
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12.5px;
+  }
+  .table-wrap { overflow-x: auto; }
+  th, td {
+    text-align: left;
+    padding: 9px 10px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--muted);
+    background: var(--surface-2);
+  }
+  td.mono, th.mono { font-family: var(--font-mono); font-size: 12px; }
+  .yes { color: var(--green); font-weight: 700; }
+  .no { color: var(--muted); }
+  .warn { color: var(--amber); font-weight: 700; }
+
+  /* Interactive Flow Tabs */
+  .tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .tab-btn {
+    appearance: none;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--muted);
+    font-family: var(--font-sans);
+    font-size: 12.5px;
+    font-weight: 600;
+    padding: 6px 12px;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: background 0.15s, color 0.15s, border-color 0.15s;
+  }
+  .tab-btn:hover { color: var(--text); }
+  .tab-btn.active {
+    background: var(--accent-soft);
+    color: var(--accent);
+    border-color: var(--accent);
+  }
+  .flow-panel { display: none; flex-direction: column; gap: 10px; }
+  .flow-panel.active { display: flex; }
+  .flow-steps {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .step-card {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .step-num {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    font-weight: 700;
+    color: var(--accent);
+  }
+
+  .svg-shell {
+    background: var(--code-bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px;
+    overflow-x: auto;
+  }
+  .svg-node { cursor: pointer; transition: opacity 0.15s; }
+  .svg-node:hover { opacity: 0.88; }
+
+  ul.clean {
+    margin: 0;
+    padding-left: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  @media (max-width: 960px) {
+    .layout { grid-template-columns: 1fr; }
+    nav.toc { position: static; }
+    .kpi-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .grid-3, .flow-steps { grid-template-columns: 1fr; }
+    .grid-2 { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="layout">
+  <nav class="toc" aria-label="Architecture Navigation">
+    <div class="toc-brand"><span class="brand-dot"></span> Pathfinder v2</div>
+    <a href="#overview">System Map &amp; DAG</a>
+    <a href="#flows">End-to-End Data Flows</a>
+
+    <div class="toc-group">Workspace Crates</div>
+    <a href="#crate-core"><span>pathfinder-core</span><span class="dot-done" title="Shipped"></span></a>
+    <a href="#crate-graph"><span>pathfinder-graph</span><span class="dot-done" title="Shipped"></span></a>
+    <a href="#crate-net"><span>pathfinder-net</span><span class="dot-done" title="Shipped"></span></a>
+    <a href="#crate-cli"><span>pathfinder-cli</span><span class="dot-done" title="Shipped"></span></a>
+    <a href="#crate-wasm"><span>pathfinder-wasm</span><span class="dot-done" title="Shipped"></span></a>
+    <a href="#crate-server"><span>pathfinder-server</span><span class="dot-done" title="Shipped"></span></a>
+
+    <div class="toc-group">Integration &amp; Rules</div>
+    <a href="#consumers">Consumers &amp; Packaging</a>
+    <a href="#privacy-model">3-Tier Privacy Model</a>
+    <a href="#invariants">Invariants &amp; CI Gates</a>
+  </nav>
+
+  <main>
+    <!-- HERO -->
+    <header class="hero">
+      <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">
+        <h1>Pathfinder: Holistic Workspace Architecture</h1>
+        <span class="pill pill-done">branch: v2-groundwork · 6 / 6 crates + embedded Web UI shipped</span>
+      </div>
+      <p>
+        Sovereign-first, pure-Rust Bitcoin transaction privacy auditor, exact integer Boltzmann entropy engine,
+        offline BIP-174 PSBT pre-flight safety checker, BIP-329 UTXO consolidation planner, bounded UTXO tracer,
+        terminal CLI, zero-network WebAssembly bridge, and local/node Axum HTTP+SSE server with an embedded
+        zero-CDN full-screen Observatory Web UI. Designed as an adversarial privacy mirror ("see what a
+        chain-surveillance firm can deduce before and after broadcast") with zero duplicated logic across native
+        nodes, CLI, browser WASM, and <strong>wehodlbtc.com</strong>.
+      </p>
+      <div class="kpi-row">
+        <div class="kpi">
+          <div class="kpi-label">Shipped Crates</div>
+          <div class="kpi-val" style="color:var(--green);">6 / 6 + UI</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Verified LOC</div>
+          <div class="kpi-val">38,869</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Offline Tests</div>
+          <div class="kpi-val" style="color:var(--green);">109 / 109</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Rust Toolchain</div>
+          <div class="kpi-val">1.97.1 / Ed24</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Safety Posture</div>
+          <div class="kpi-val">0 unsafe / 0 panic</div>
+        </div>
+      </div>
+    </header>
+
+    <!-- 1. WORKSPACE DEPENDENCY DAG -->
+    <section class="card" id="overview">
+      <div class="sec-head">
+        <div>
+          <h2>1. Workspace Dependency DAG &amp; Consumer Map</h2>
+          <p class="sec-sub">Strict acyclic layering: pure compute stays at the bottom, networking is isolated in pathfinder-net, and we_hodl_btc depends only on pure crates. Click any box to jump to its breakdown.</p>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <span class="pill pill-done">Shipped</span>
+          <span class="pill pill-next">Next Up</span>
+          <span class="pill pill-plan">Planned</span>
+          <span class="pill pill-blue">External Consumer</span>
+        </div>
+      </div>
+
+      <div class="svg-shell">
+        <svg viewBox="0 0 880 390" style="width:100%;min-width:680px;height:auto;display:block;" role="img" aria-label="Pathfinder Crate Dependency DAG">
+          <defs>
+            <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#8b949e" />
+            </marker>
+          </defs>
+
+          <!-- Tier Labels -->
+          <text x="12" y="24" fill="#8b949e" font-size="10" font-weight="700" font-family="ui-monospace,monospace">LAYER 3: CONSUMERS &amp; PACKAGING</text>
+          <text x="12" y="152" fill="#8b949e" font-size="10" font-weight="700" font-family="ui-monospace,monospace">LAYER 2: APPLICATIONS &amp; ADAPTERS</text>
+          <text x="12" y="274" fill="#8b949e" font-size="10" font-weight="700" font-family="ui-monospace,monospace">LAYER 1: PURE CORE (NATIVE + WASM32 · ZERO I/O)</text>
+
+          <!-- Edges (consumer -> dependency, pointing downward) -->
+          <!-- Start9/Umbrel -> server -->
+          <path d="M 140 94 L 140 166" stroke="#8b949e" stroke-width="1.6" fill="none" marker-end="url(#arr)" />
+          <!-- Desktop/Ops -> cli -->
+          <path d="M 380 94 L 380 166" stroke="#8b949e" stroke-width="1.6" fill="none" marker-end="url(#arr)" />
+          <!-- we_hodl_btc -> core (through right gutter x=712) + graph -->
+          <path d="M 675 94 C 675 124, 712 124, 712 286" stroke="#58a6ff" stroke-width="1.8" stroke-dasharray="5 3" fill="none" marker-end="url(#arr)" />
+          <path d="M 602 94 L 602 166" stroke="#58a6ff" stroke-width="1.5" stroke-dasharray="5 3" fill="none" marker-end="url(#arr)" />
+          <!-- External JS/Wallets -> wasm & core -->
+          <path d="M 795 94 L 795 166" stroke="#58a6ff" stroke-width="1.6" stroke-dasharray="5 3" fill="none" marker-end="url(#arr)" />
+
+          <!-- server -> net + graph + core -->
+          <path d="M 110 232 L 110 286" stroke="#3fb950" stroke-width="1.6" fill="none" marker-end="url(#arr)" />
+          <path d="M 185 232 C 185 256, 330 256, 330 286" stroke="#3fb950" stroke-width="1.5" fill="none" marker-end="url(#arr)" />
+          <!-- cli -> net + graph + core -->
+          <path d="M 340 232 C 340 256, 170 256, 170 286" stroke="#3fb950" stroke-width="1.6" fill="none" marker-end="url(#arr)" />
+          <path d="M 410 232 L 410 286" stroke="#3fb950" stroke-width="1.6" fill="none" marker-end="url(#arr)" />
+          <!-- graph -> core -->
+          <path d="M 595 232 C 595 260, 520 260, 520 286" stroke="#3fb950" stroke-width="1.8" fill="none" marker-end="url(#arr)" />
+          <!-- wasm -> graph + core -->
+          <path d="M 785 232 C 785 266, 610 266, 610 286" stroke="#3fb950" stroke-width="1.6" fill="none" marker-end="url(#arr)" />
+          <!-- net -> core -->
+          <path d="M 270 328 L 312 328" stroke="#3fb950" stroke-width="2" fill="none" marker-end="url(#arr)" />
+
+          <!-- LAYER 3 NODES -->
+          <a href="#consumers" class="svg-node">
+            <rect x="20" y="36" width="235" height="58" rx="8" fill="#161b22" stroke="#58a6ff" stroke-width="1.5" />
+            <text x="34" y="58" fill="#e6edf3" font-size="12.5" font-weight="700">Start9 / Umbrel / Docker</text>
+            <text x="34" y="77" fill="#8b949e" font-size="10.5" font-family="ui-monospace,monospace">&lt;25MB static · Tor .onion · 0 DB</text>
+          </a>
+          <a href="#consumers" class="svg-node">
+            <rect x="275" y="36" width="205" height="58" rx="8" fill="#161b22" stroke="#58a6ff" stroke-width="1.5" />
+            <text x="289" y="58" fill="#e6edf3" font-size="12.5" font-weight="700">Sovereign CLI / Scripts</text>
+            <text x="289" y="77" fill="#8b949e" font-size="10" font-family="ui-monospace,monospace">Core .cookie · JSON / DOT / MMD</text>
+          </a>
+          <a href="#consumers" class="svg-node">
+            <rect x="500" y="36" width="205" height="58" rx="8" fill="#161b22" stroke="#58a6ff" stroke-width="1.5" />
+            <text x="514" y="58" fill="#e6edf3" font-size="12.5" font-weight="700">wehodlbtc.com (Leptos)</text>
+            <text x="514" y="77" fill="#58a6ff" font-size="10" font-family="ui-monospace,monospace">SSR Anatomy + WASM Lab</text>
+          </a>
+          <a href="#consumers" class="svg-node">
+            <rect x="720" y="36" width="145" height="58" rx="8" fill="#161b22" stroke="#58a6ff" stroke-width="1.5" />
+            <text x="732" y="58" fill="#e6edf3" font-size="12.5" font-weight="700">External Wallets</text>
+            <text x="732" y="77" fill="#8b949e" font-size="10.5" font-family="ui-monospace,monospace">Rust crates / JS TS</text>
+          </a>
+
+          <!-- LAYER 2 NODES -->
+          <a href="#crate-server" class="svg-node">
+            <rect x="20" y="168" width="235" height="64" rx="8" fill="#161b22" stroke="#3fb950" stroke-width="2" />
+            <text x="34" y="191" fill="#3fb950" font-size="13" font-weight="700" font-family="ui-monospace,monospace">pathfinder-server</text>
+            <text x="34" y="210" fill="#e6edf3" font-size="10.5">Axum HTTP+SSE · Embedded Web UI</text>
+            <text x="34" y="224" fill="#3fb950" font-size="10" font-family="ui-monospace,monospace">SHIPPED · 9,638 LOC · 12 tests</text>
+          </a>
+          <a href="#crate-cli" class="svg-node">
+            <rect x="275" y="168" width="205" height="64" rx="8" fill="#161b22" stroke="#3fb950" stroke-width="2" />
+            <text x="289" y="191" fill="#3fb950" font-size="13" font-weight="700" font-family="ui-monospace,monospace">pathfinder-cli</text>
+            <text x="289" y="210" fill="#e6edf3" font-size="10.5">health / audit / trace / psbt / plan</text>
+            <text x="289" y="224" fill="#3fb950" font-size="10" font-family="ui-monospace,monospace">SHIPPED · 3,243 LOC · 11 tests</text>
+          </a>
+          <a href="#crate-graph" class="svg-node">
+            <rect x="500" y="168" width="205" height="64" rx="8" fill="#161b22" stroke="#3fb950" stroke-width="2" />
+            <text x="514" y="191" fill="#3fb950" font-size="13" font-weight="700" font-family="ui-monospace,monospace">pathfinder-graph</text>
+            <text x="514" y="210" fill="#e6edf3" font-size="10.5">BFS · Flow · Clusters · Peel Collapse</text>
+            <text x="514" y="224" fill="#3fb950" font-size="10" font-family="ui-monospace,monospace">SHIPPED · 6,454 LOC · 21 tests</text>
+          </a>
+          <a href="#crate-wasm" class="svg-node">
+            <rect x="720" y="168" width="145" height="64" rx="8" fill="#161b22" stroke="#3fb950" stroke-width="2" />
+            <text x="732" y="191" fill="#3fb950" font-size="13" font-weight="700" font-family="ui-monospace,monospace">pathfinder-wasm</text>
+            <text x="732" y="210" fill="#e6edf3" font-size="10.5">wasm-bindgen · 0 net</text>
+            <text x="732" y="224" fill="#3fb950" font-size="10" font-family="ui-monospace,monospace">SHIPPED · 1,832 LOC</text>
+          </a>
+
+          <!-- LAYER 1 NODES -->
+          <a href="#crate-net" class="svg-node">
+            <rect x="20" y="288" width="250" height="82" rx="8" fill="#161b22" stroke="#3fb950" stroke-width="2" />
+            <text x="34" y="311" fill="#3fb950" font-size="13.5" font-weight="700" font-family="ui-monospace,monospace">pathfinder-net</text>
+            <text x="34" y="330" fill="#e6edf3" font-size="11">Core RPC · Electrum · Esplora</text>
+            <text x="34" y="346" fill="#e6edf3" font-size="11">Composite · CachingDataSource</text>
+            <text x="34" y="362" fill="#3fb950" font-size="10" font-family="ui-monospace,monospace">SHIPPED · 8,301 LOC · 18 tests</text>
+          </a>
+          <a href="#crate-core" class="svg-node">
+            <rect x="314" y="288" width="551" height="82" rx="8" fill="#161b22" stroke="#3fb950" stroke-width="2" />
+            <text x="330" y="311" fill="#3fb950" font-size="13.5" font-weight="700" font-family="ui-monospace,monospace">pathfinder-core (Foundation Crate)</text>
+            <text x="330" y="330" fill="#e6edf3" font-size="11">Exact Integer Boltzmann · 14 Heuristics + 5-Rule Conflict Matrix · Offline BIP-174 PSBT</text>
+            <text x="330" y="346" fill="#e6edf3" font-size="11">Lossless BIP-329 Planner &amp; Privacy Islands · BlockchainDataSource &amp; LabelProvider · JSON/CSV/DOT</text>
+            <text x="330" y="362" fill="#3fb950" font-size="10" font-family="ui-monospace,monospace">SHIPPED · 9,401 LOC · 39 tests · native + wasm32-unknown-unknown · zero I/O</text>
+          </a>
+        </svg>
+      </div>
+    </section>
+
+    <!-- 2. END-TO-END FLOWS -->
+    <section class="card" id="flows">
+      <div class="sec-head">
+        <div>
+          <h2>2. How Everything Connects at Runtime</h2>
+          <p class="sec-sub">Switch between the four core runtime pipelines to see exactly how data moves across crates.</p>
+        </div>
+      </div>
+
+      <div class="tabs" role="tablist">
+        <button class="tab-btn active" onclick="showFlow('psbt', this)">Flow A: Offline PSBT Pre-Flight</button>
+        <button class="tab-btn" onclick="showFlow('sovereign-tx', this)">Flow B: Sovereign Node TX Audit</button>
+        <button class="tab-btn" onclick="showFlow('trace', this)">Flow C: Multi-Hop Trace (Core + Electrs)</button>
+        <button class="tab-btn" onclick="showFlow('wehodl', this)">Flow D: We Hodl BTC Integration</button>
+      </div>
+
+      <div id="flow-psbt" class="flow-panel active">
+        <div class="flow-steps">
+          <div class="step-card">
+            <span class="step-num">STEP 1 · INPUT</span>
+            <strong>Unsigned PSBT</strong>
+            <span class="muted">Base64, hex, or raw <code>.psbt</code> from Sparrow / Coldcard / Core (capped at 16 MiB). Zero network bytes.</span>
+          </div>
+          <div class="step-card">
+            <span class="step-num">STEP 2 · VERIFY</span>
+            <strong><code>pathfinder-core::psbt</code></strong>
+            <span class="muted">Checks BIP-174 legacy <code>non_witness_utxo</code>, CVE-2020-14199, sighashes, coin_type, signed vsize, and cryptographic change keys.</span>
+          </div>
+          <div class="step-card">
+            <span class="step-num">STEP 3 · ANALYZE</span>
+            <strong>Boltzmann + 14 Heuristics</strong>
+            <span class="muted">Runs blind-adversary analysis on <code>ResolvedTransaction</code> while keeping verified local change separate in <code>psbt_ground_truth_change</code>.</span>
+          </div>
+          <div class="step-card">
+            <span class="step-num">STEP 4 · OUTPUT</span>
+            <strong>3-Layer <code>AuditReport</code></strong>
+            <span class="muted">Plain-English verdict, actionable pre-broadcast mitigations, linkability matrix, plus JSON / CSV / DOT exports.</span>
+          </div>
+        </div>
+      </div>
+
+      <div id="flow-sovereign-tx" class="flow-panel">
+        <div class="flow-steps">
+          <div class="step-card">
+            <span class="step-num">STEP 1 · CACHE</span>
+            <strong><code>CachingDataSource</code></strong>
+            <span class="muted">Checks two-tier byte-bounded LRU (48 MiB). Coalesces concurrent identical misses via cancellation-safe singleflight.</span>
+          </div>
+          <div class="step-card">
+            <span class="step-num">STEP 2 · ROUTE</span>
+            <strong><code>CompositeDataSource</code></strong>
+            <span class="muted">Routes <code>get_resolved_transaction</code> to fast local <code>BitcoinRpcClient</code> while verifying network match &amp; privacy tier.</span>
+          </div>
+          <div class="step-card">
+            <span class="step-num">STEP 3 · FETCH</span>
+            <strong><code>BitcoinRpcClient</code></strong>
+            <span class="muted">Calls <code>getrawtransaction(txid, 2)</code> (exact BTC->sat integer parse, `.cookie` auto-reload on 401, cached block headers).</span>
+          </div>
+          <div class="step-card">
+            <span class="step-num">STEP 4 · AUDIT</span>
+            <strong><code>pathfinder-core</code></strong>
+            <span class="muted">Passes <code>ResolvedTransaction</code> + <code>tip_height</code> into <code>audit_transaction_with_options</code> -> <code>AuditReport</code>.</span>
+          </div>
+        </div>
+      </div>
+
+      <div id="flow-trace" class="flow-panel">
+        <div class="flow-steps">
+          <div class="step-card">
+            <span class="step-num">STEP 1 · TRAVERSE</span>
+            <strong><code>pathfinder-graph</code></strong>
+            <span class="muted">Bounded BFS (depth/node/min-sat/fanout caps) over generic <code>BlockchainDataSource</code> + local <code>LabelProvider</code>.</span>
+          </div>
+          <div class="step-card">
+            <span class="step-num">STEP 2 · ASSIST</span>
+            <strong>Core -&gt; Electrum Handoff</strong>
+            <span class="muted"><code>CompositeDataSource</code> fetches tx &amp; output scripts from local Core and passes <code>output_scripts</code> into <code>ElectrumClient</code>.</span>
+          </div>
+          <div class="step-card">
+            <span class="step-num">STEP 3 · OUTSPEND</span>
+            <strong><code>ElectrumClient</code></strong>
+            <span class="muted">Checks <code>listunspent</code> first (O(1) fast-path for unspent outputs), then bounded <code>get_history</code> + candidate tx scan.</span>
+          </div>
+          <div class="step-card">
+            <span class="step-num">STEP 4 · COLLAPSE</span>
+            <strong>Clean Layered DAG</strong>
+            <span class="muted">Collapses linear change peel-chains into expandable pills, stops at CoinJoins &amp; high-fanout exchange hubs.</span>
+          </div>
+        </div>
+      </div>
+
+      <div id="flow-wehodl" class="flow-panel">
+        <div class="flow-steps">
+          <div class="step-card">
+            <span class="step-num">SURFACE 1 · SSR</span>
+            <strong>TX Anatomy Privacy Tab</strong>
+            <span class="muted"><code>we_hodl_btc</code> reuses its own Core RPC to build <code>ResolvedTransaction</code> and calls <code>pathfinder_core</code> with <code>ssr_safe()</code>.</span>
+          </div>
+          <div class="step-card">
+            <span class="step-num">SURFACE 2 · WASM</span>
+            <strong><code>/observatory/privacy-lab</code></strong>
+            <span class="muted">Leptos hydrate runs <code>audit_psbt</code> &amp; <code>simulate_consolidation</code> 100% locally in browser WASM (0 bytes sent).</span>
+          </div>
+          <div class="step-card">
+            <span class="step-num">DECOUPLING</span>
+            <strong>Zero <code>pathfinder-net</code> Dep</strong>
+            <span class="muted"><code>we_hodl_btc</code> depends only on pinned <code>pathfinder-core</code> (and later <code>pathfinder-graph</code>). No duplicate Axum/Reqwest stacks.</span>
+          </div>
+          <div class="step-card">
+            <span class="step-num">FLYWHEEL</span>
+            <strong>Sovereign Upgrade Path</strong>
+            <span class="muted">Public site stays backward-only &amp; zero-log; forward tracing and deep wallet traces point users to Start9/Umbrel/CLI.</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. CRATE 1: pathfinder-core -->
+    <section class="card" id="crate-core">
+      <div class="sec-head">
+        <div>
+          <h2>3. Crate: <code>crates/pathfinder-core</code></h2>
+          <p class="sec-sub">Pure, deterministic, zero-network, zero wall-clock Rust compiling identically on native and <code>wasm32-unknown-unknown</code>.</p>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <span class="pill pill-done">SHIPPED</span>
+          <span class="pill">9,401 LOC</span>
+          <span class="pill">39 tests</span>
+          <span class="pill pill-purple">native + wasm32</span>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>File</th>
+              <th>LOC</th>
+              <th>Primary Responsibility</th>
+              <th>Key Types / Entrypoints &amp; Invariants</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="mono">src/lib.rs</td>
+              <td class="mono">76</td>
+              <td>Public facade &amp; unified 3-layer audit orchestrator.</td>
+              <td><code>audit_transaction</code>, <code>audit_transaction_with_options</code>, re-exports.</td>
+            </tr>
+            <tr>
+              <td class="mono">src/model.rs</td>
+              <td class="mono">656</td>
+              <td>Canonical data model shared by all downstream crates.</td>
+              <td><code>SCHEMA_VERSION = 1</code>, <code>ScriptClass</code> (incl. BIP-433 <code>P2a</code> &amp; <code>OP_FALSE OP_RETURN</code>), <code>TxStatus</code> (with <code>block_hash</code>), <code>ResolvedTransaction</code>, <code>AuditReport</code>, <code>AuditOptions</code>, <code>AuditVerdict</code> (no 0-100 scores).</td>
+            </tr>
+            <tr>
+              <td class="mono">src/boltzmann.rs</td>
+              <td class="mono">1,716</td>
+              <td>Exact integer Boltzmann entropy &amp; linkability matrix engine.</td>
+              <td>Memoized <code>u64</code>/<code>u128</code> partition DP, decimal-string <code>u128</code> serde, 0-sat I/O filtering, analytical equal-output CoinJoin fast-path (Whirlpool 5x5 / 8x8+ up to <code>n=25</code>), global taker intra-fee conservation, <code>wallet_efficiency &lt;= 0.0</code>, deterministic <code>max_txos</code>/<code>max_steps</code> caps.</td>
+            </tr>
+            <tr>
+              <td class="mono">src/heuristics.rs</td>
+              <td class="mono">2,646</td>
+              <td>14 transparent privacy heuristics + 5-rule Conflict Resolution Matrix.</td>
+              <td>CIOH, Address Reuse, Script Mismatch, Round Payment, UIH1/UIH2, BIP-69, Locktime/Anti-Fee-Sniping, RBF/Sequence, Witness/DER Low-R/Tapscript/<code>ANYONECANPAY</code>, CoinJoin, Stonewall, advisory Payjoin, Dust Surveillance, Protocol/BOLT #3/Runes/Anchors.</td>
+            </tr>
+            <tr>
+              <td class="mono">src/psbt.rs</td>
+              <td class="mono">1,192</td>
+              <td>Offline BIP-174 (PSBT v0) pre-broadcast privacy &amp; safety checker.</td>
+              <td>Base64/hex/raw bytes (16 MiB cap), legacy <code>non_witness_utxo</code> enforcement, CVE-2020-14199 warnings, signed vsize estimation, <code>PsbtWitnessHints</code>, cryptographic internal change path verification (kept separate from blind <code>change_analysis</code>).</td>
+            </tr>
+            <tr>
+              <td class="mono">src/planner.rs</td>
+              <td class="mono">1,329</td>
+              <td>Lossless BIP-329 JSONL parser, on-chain Privacy Islands, consolidation simulator.</td>
+              <td>UTF-8 BOM + extra-field round-trip, non-clobbering tag inheritance, Union-Find Privacy Islands (never merges labels or CoinJoin txids), <code>coinjoin + coinjoin</code> &amp; KYC/Non-KYC crossings, exact BIP-141 WU fees, value-capped future savings.</td>
+            </tr>
+            <tr>
+              <td class="mono">src/source.rs</td>
+              <td class="mono">342</td>
+              <td>Swappable async backend &amp; local label traits.</td>
+              <td><code>BlockchainDataSource</code> (<code>?Send</code> on <code>wasm32</code>), <code>PrivacyTier</code>, <code>DataSourceCapabilities</code>, <code>OutspendStatus</code>, <code>ScriptHistoryPage</code>, <code>BlockchainError</code> (no <code>todo!()</code>), <code>LabelProvider</code>, <code>Bip329LabelStore</code>.</td>
+            </tr>
+            <tr>
+              <td class="mono">src/export.rs</td>
+              <td class="mono">221</td>
+              <td>Deterministic structured &amp; visual report exporters.</td>
+              <td>Pretty JSON, RFC-4180 CSV with spreadsheet formula neutralization + caveats column, exact-integer Graphviz DOT (<code>link_counts == combinations</code>).</td>
+            </tr>
+            <tr>
+              <td class="mono">tests/adversarial_suite.rs</td>
+              <td class="mono">1,183</td>
+              <td>Adversarial regressions + brute-force mathematical verifier.</td>
+              <td>600-case random brute-force Boltzmann cross-check, LaurentMT reference vectors, spoofed PSBT change, Whirlpool Tx0/postmix, BOLT #3, DER high-R, anchor exclusion.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="grid-2">
+        <div class="box">
+          <div class="box-title">5-Rule Conflict Resolution Matrix</div>
+          <ul class="clean muted">
+            <li><strong>Rule 1 (Deterministic Override):</strong> Direct address reuse overrides heuristic guesses.</li>
+            <li><strong>Rule 2 (CIOH-Breaker Gate):</strong> CoinJoin, verified Stonewall, or <code>SIGHASH_ANYONECANPAY</code> downgrades CIOH and caps change certainty at <code>Low</code>.</li>
+            <li><strong>Rule 3 (BIP-69 Suppression):</strong> Strict BIP-69 sorting zeroes positional output-order heuristics.</li>
+            <li><strong>Rule 4 (Anchor Exclusion):</strong> BIP-433 P2A and 330-sat Lightning anchors are excluded from dust warnings on both inputs and outputs.</li>
+            <li><strong>Rule 5 (Contradiction Surfacing):</strong> Conflicting heuristics downgrade to <code>Low</code> and emit explicit conflict flags instead of pretending certainty.</li>
+          </ul>
+        </div>
+        <div class="box">
+          <div class="box-title">Minimal Dependency Footprint (5 crates)</div>
+          <p class="muted">
+            Depends only on <code>bitcoin 0.32</code> (<code>std</code>, <code>serde</code>, <code>base64</code>, plus <code>secp-lowmemory</code> on <code>wasm32</code>),
+            <code>serde</code>, <code>serde_json</code>, <code>thiserror 2</code>, and <code>async-trait</code>.
+            Zero Tokio, zero HTTP, zero filesystem, zero wall-clock dependencies.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. CRATE 2: pathfinder-net -->
+    <section class="card" id="crate-net">
+      <div class="sec-head">
+        <div>
+          <h2>4. Crate: <code>crates/pathfinder-net</code></h2>
+          <p class="sec-sub">Native Tokio implementations of <code>BlockchainDataSource</code> across sovereign and public backends, with default-on <code>tls</code> (<code>rustls</code>+<code>ring</code>, zero OpenSSL) and <code>socks</code> (Tor) features.</p>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <span class="pill pill-done">SHIPPED</span>
+          <span class="pill">8,301 LOC</span>
+          <span class="pill">18 offline tests</span>
+          <span class="pill pill-blue">native Tokio</span>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>File</th>
+              <th>LOC</th>
+              <th>Role &amp; Security/Protocol Highlights</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="mono">src/transport.rs</td>
+              <td class="mono">843</td>
+              <td><code>PrivacyTier</code> endpoint auto-classifier (loopback/RFC1918/CGNAT/ULA/<code>.local</code>/<code>.embassy</code>/<code>.onion</code>), hard <code>.onion</code> anti-DNS-leak guard, <code>reqwest::ClientBuilder::no_proxy()</code> ambient-proxy block, shared <code>redact_embedded_urls</code> + root-cause-preserving <code>sanitize_reqwest_error</code>, bounded HTTP reader, exact integer <code>parse_btc_raw_to_sats</code>, Electrum vs Esplora scripthash helpers.</td>
+            </tr>
+            <tr>
+              <td class="mono">src/tls.rs</td>
+              <td class="mono">156</td>
+              <td><code>TlsVerify</code> over <code>rustls</code> + explicit <code>ring</code> provider: <code>SystemWebPki</code> (embedded <code>webpki-roots</code> for scratch containers), <code>CustomCaPem</code> (StartOS root CA), constant-time leaf <code>CertSha256Pin</code> (self-signed Fulcrum), and opt-in <code>InsecureSkipVerify</code>.</td>
+            </tr>
+            <tr>
+              <td class="mono">src/socks5.rs</td>
+              <td class="mono">211</td>
+              <td>Pure-Rust RFC 1928/1929 SOCKS5 <code>CONNECT</code> dialer: always uses <code>ATYP = 0x03</code> remote DNS for hostnames, parses URL/bare proxy endpoints with redacted errors, and restricts authenticated greetings to <code>0x02</code> only (prevents Tor <code>IsolateSOCKSAuth</code> downgrade).</td>
+            </tr>
+            <tr>
+              <td class="mono">src/ratelimit.rs</td>
+              <td class="mono">182</td>
+              <td>Fair FIFO GCRA token-bucket pacer (zero thundering herd, single sleep per caller) + RFC 7231 <code>Retry-After</code> parser (delta-seconds and IMF-fixdate).</td>
+            </tr>
+            <tr>
+              <td class="mono">src/bitcoin_rpc.rs</td>
+              <td class="mono">1,046</td>
+              <td><code>BitcoinRpcClient</code>: <code>getrawtransaction(..., 2)</code> inline prevouts, automatic Core &lt; v24 fallback to <code>json!(true)</code> + batched parent raw-tx + <code>gettxout(..., false)</code> chainstate fallback, <code>.cookie</code> auto-reload on HTTP 401, bounded <code>BlockHash -&gt; (height, time)</code> memo, JSON-RPC batching preserving explicit JSON <code>null</code>, <code>verify_network()</code>.</td>
+            </tr>
+            <tr>
+              <td class="mono">src/electrum.rs</td>
+              <td class="mono">1,549</td>
+              <td><code>ElectrumClient</code> (Electrum 1.4 for Electrs/Fulcrum/ElectrumX): TCP/TLS/SOCKS5 pooled reconnects, strict host validation (rejects <code>node.onion:50001</code> bypass), verbose + raw-only fallback with verified block-header heights, <code>listunspent</code> fast-path + scan-capped <code>get_history</code> outspend resolution, deduplicated cursor-paginated history.</td>
+            </tr>
+            <tr>
+              <td class="mono">src/esplora.rs</td>
+              <td class="mono">849</td>
+              <td><code>EsploraClient</code>: single-call <code>/tx/{txid}</code> reconstruction verifying <code>txid</code>, <code>weight</code>, <code>size</code>, and SegWit witness presence with <code>/hex</code> fallback; <code>/outspends</code>; non-reversed scripthash pagination with non-advancing cursor guard; bounded-window batch execution; <code>429 Retry-After</code> mapping.</td>
+            </tr>
+            <tr>
+              <td class="mono">src/composite.rs</td>
+              <td class="mono">423</td>
+              <td><code>CompositeDataSource&lt;P, S&gt;</code>: enforces network parity, computes worst-case <code>PrivacyTier</code> and OR-merged capabilities, assists Electrum <code>get_tx_outspends(txid, None)</code> with fast local Core <code>output_scripts</code>, and prevents silent fallback across privacy tiers.</td>
+            </tr>
+            <tr>
+              <td class="mono">src/cache.rs</td>
+              <td class="mono">1,044</td>
+              <td><code>CachingDataSource&lt;C&gt;</code>: generic two-tier byte-bounded LRU (48 MiB default), immutable tier requires <code>&gt;= 6</code> confs AND complete prevouts, <code>unspent_ttl = 0s</code> default, height-aware deep-reorg invalidation, partial-hit batch splitting, cancellation-safe singleflight with leader TOCTOU re-check, deterministic <code>Clock</code> seam.</td>
+            </tr>
+            <tr>
+              <td class="mono">tests/mock_backends.rs</td>
+              <td class="mono">1,951</td>
+              <td>100% offline loopback test suite covering Core RPC, Electrum TCP/TLS/SOCKS5, Esplora, Composite routing/anti-leak, and Cache TTL/LRU/reorg/singleflight/cancellation.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>Backend Capability &amp; Privacy Matrix</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Backend</th>
+              <th><code>tx_lookup</code></th>
+              <th><code>inline_prevouts</code></th>
+              <th><code>outspend_lookup</code></th>
+              <th><code>address_history</code></th>
+              <th><code>batch_tx</code></th>
+              <th>Default <code>.onion</code> Tier</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="mono">BitcoinRpcClient</td>
+              <td class="yes">Yes</td>
+              <td class="yes">Yes (v24+)</td>
+              <td class="no">No (Unsupported)</td>
+              <td class="no">No (Unsupported)</td>
+              <td class="yes">Yes (RPC array)</td>
+              <td><code>SelfHostedTor</code></td>
+            </tr>
+            <tr>
+              <td class="mono">ElectrumClient</td>
+              <td class="yes">Yes</td>
+              <td class="no">No (batched parents)</td>
+              <td class="yes">Yes (listunspent+scan)</td>
+              <td class="yes">Yes</td>
+              <td class="yes">Yes (JSON array)</td>
+              <td><code>SelfHostedTor</code></td>
+            </tr>
+            <tr>
+              <td class="mono">EsploraClient</td>
+              <td class="yes">Yes</td>
+              <td class="yes">Yes</td>
+              <td class="yes">Yes (/outspends)</td>
+              <td class="yes">Yes</td>
+              <td class="no">No (bounded concurrent)</td>
+              <td><code>PublicThirdParty</code>*</td>
+            </tr>
+            <tr>
+              <td class="mono">Composite (Core + Electrum)</td>
+              <td class="yes">Yes (Core)</td>
+              <td class="yes">Yes (Core)</td>
+              <td class="yes">Yes (Electrum)</td>
+              <td class="yes">Yes (Electrum)</td>
+              <td class="yes">Yes</td>
+              <td>Worst-case of pair</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="muted" style="margin:0;">* Conservative default because public explorers like mempool.space also expose <code>.onion</code> mirrors; override with <code>.with_privacy_tier(PrivacyTier::SelfHostedTor)</code> for a private hidden Esplora. Typical sovereign stack: <code>CachingDataSource&lt;CompositeDataSource&lt;BitcoinRpcClient, ElectrumClient&gt;&gt;</code>.</p>
+    </section>
+
+    <!-- 5. CRATE 3: pathfinder-graph -->
+    <section class="card" id="crate-graph">
+      <div class="sec-head">
+        <div>
+          <h2>5. Crate: <code>crates/pathfinder-graph</code></h2>
+          <p class="sec-sub">Pure, runtime-agnostic bounded UTXO graph tracer, Boltzmann-grounded lineage analyzer, CIOH-gated cluster engine, and peel-chain summarizer. Zero Tokio, zero networking, native + <code>wasm32-unknown-unknown</code>.</p>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <span class="pill pill-done">SHIPPED</span>
+          <span class="pill">6,454 LOC</span>
+          <span class="pill">21 offline tests</span>
+          <span class="pill pill-purple">native + wasm32</span>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>File</th>
+              <th>LOC</th>
+              <th>Role &amp; Security/Privacy Highlights</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="mono">src/lib.rs</td>
+              <td class="mono">41</td>
+              <td>Public facade exporting <code>trace</code>, <code>trace_with_observer</code>, clustering, flow, collapse, exporters, and <code>InMemoryDataSource</code>.</td>
+            </tr>
+            <tr>
+              <td class="mono">src/model.rs</td>
+              <td class="mono">556</td>
+              <td><code>TraceSeed</code> (<code>Tx</code> / <code>OutPoint</code>), <code>TraceDirection</code>, <code>FollowPolicy</code>, <code>ClusterMode</code> (default <code>CiohOnly</code>), <code>TraceConfig</code> (<code>public_safe()</code> / <code>sovereign_default()</code>), <code>TerminalReason</code>, <code>TraceObserver</code>, <code>TraceGraph</code>, <code>TraceError</code>.</td>
+            </tr>
+            <tr>
+              <td class="mono">src/tracer.rs</td>
+              <td class="mono">1,705</td>
+              <td>Level-synchronous batched BFS engine: Core-only graceful degradation on <code>Bidirectional</code>, depth-0 single-<code>OutPoint</code> tracing even on hub/CoinJoin txs, CoinJoin-before-hub barrier ordering, backend <code>txid</code> and spend-input verification, missing-prevout and dust-spray <code>parent_output_count</code> backfill, value-prioritized budgets, orphan-free <code>max_edges</code> cleanup, bidirectional re-entry, and clean cancellation hooks.</td>
+            </tr>
+            <tr>
+              <td class="mono">src/flow.rs</td>
+              <td class="mono">657</td>
+              <td>Dijkstra-based Boltzmann-grounded lineage classifier (<code>Deterministic</code>, <code>Probabilistic</code>, <code>AmbiguousBarrier</code>) using strict total order (<code>f64::total_cmp</code>, zero NaN), hard entropy-barrier isolation across CoinJoin/Stonewall/truncated mixes, coinbase-seed forward determinism, retroactive exposure risks, and strictly local BIP-329 label reachability.</td>
+            </tr>
+            <tr>
+              <td class="mono">src/cluster.rs</td>
+              <td class="mono">386</td>
+              <td>Deterministic Union-Find script clustering tracking distinct <code>OutPoint</code>s (zero false <code>AddressReuse</code> on normal spent UTXOs), strict CIOH-breaker isolation across CoinJoin/Stonewall/Payjoin/<code>SIGHASH_ANYONECANPAY</code> (including lightweight fallback when <code>audit_nodes == false</code>), conservative <code>CiohOnly</code> default, opt-in <code>CiohAndHighConfidenceChange</code>, and auditable per-tx evidence.</td>
+            </tr>
+            <tr>
+              <td class="mono">src/collapse.rs</td>
+              <td class="mono">480</td>
+              <td>Maximal linear peel-chain detector (preserving seed visibility, value conservation without double-counting, and excluding mid-chain external merges) plus lossless-derived <code>CollapsedGraph</code> projection for CLI/WASM/web UIs.</td>
+            </tr>
+            <tr>
+              <td class="mono">src/export.rs</td>
+              <td class="mono">565</td>
+              <td>Deterministic pretty JSON (<code>SCHEMA_VERSION</code>), formula-safe RFC-4180 flat-edge CSV, collision-free Graphviz DOT (full 64-char txid node IDs, cluster subgraphs, collapsed peel-chain folders), and Mermaid <code>flowchart LR</code> (escaping <code>%</code> against <code>%%</code> directive injection).</td>
+            </tr>
+            <tr>
+              <td class="mono">src/memory_source.rs</td>
+              <td class="mono">290</td>
+              <td>Pure zero-I/O <code>InMemoryDataSource</code> implementing <code>BlockchainDataSource</code> (bounds-checked <code>get_outspend</code>, confirmed-over-mempool spend conflict resolution) for offline WASM case-study bundles and deterministic tests.</td>
+            </tr>
+            <tr>
+              <td class="mono">tests/tracer_suite.rs</td>
+              <td class="mono">1,758</td>
+              <td>19 adversarial &amp; integration tests (plus 2 exporter unit tests): diamond DAGs, synthetic cycles, CoinJoin barriers, dust-spray backfill, malicious txid/outspend rejection, budgets, cancellation, peel-chain math, and export determinism.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 6. CRATE 4: pathfinder-cli -->
+    <section class="card" id="crate-cli">
+      <div class="sec-head">
+        <div>
+          <h2>6. Crate: <code>crates/pathfinder-cli</code> (Binary: <code>pathfinder</code>)</h2>
+          <p class="sec-sub">Sovereign-first terminal interface uniting <code>pathfinder-core</code>, <code>pathfinder-graph</code>, and <code>pathfinder-net</code> with strict secret hygiene, ANSI escape sanitization, and <code>0600</code> output files.</p>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <span class="pill pill-done">SHIPPED</span>
+          <span class="pill">3,243 LOC</span>
+          <span class="pill">11 tests</span>
+          <span class="pill pill-blue">native binary</span>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>File</th>
+              <th>LOC</th>
+              <th>Role &amp; Security/UX Highlights</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="mono">src/main.rs</td>
+              <td class="mono">42</td>
+              <td>Tokio entry point, TTY / <code>NO_COLOR</code> / <code>--no-color</code> detection, sanitized error printing, clean exit codes (<code>0</code>, <code>1</code>, <code>130</code> on Ctrl-C).</td>
+            </tr>
+            <tr>
+              <td class="mono">src/args.rs</td>
+              <td class="mono">518</td>
+              <td>Clap subcommands (<code>health</code>, <code>audit</code>, <code>trace</code>, <code>psbt</code>, <code>plan</code>), <code>PATHFINDER_*</code> env support with <code>hide_env_values = true</code> on URLs/proxies, manual redacted <code>Debug</code>, no CLI password flag.</td>
+            </tr>
+            <tr>
+              <td class="mono">src/backend.rs</td>
+              <td class="mono">439</td>
+              <td>Sovereign backend factory: auto-composes Core RPC + Electrum/Esplora into <code>CompositeDataSource</code>, wraps in <code>CachingDataSource</code>, reads <code>PATHFINDER_RPC_PASS</code> from env or <code>--rpc-pass-file</code>, validates <code>--esplora-self-hosted</code> against clearnet leaks, supports bracketed IPv6 + SHA-256 cert pins.</td>
+            </tr>
+            <tr>
+              <td class="mono">src/commands.rs</td>
+              <td class="mono">660</td>
+              <td>Subcommand runners: composite health probing both primary and secondary + <code>verify_network()</code>, auto-<code>public_safe()</code> trace preset on <code>PublicThirdParty</code>, binary PSBT magic dispatch, offline JSON validation, two-stage Ctrl-C handler, <code>BrokenPipe</code> handling, owner-only <code>0600</code> <code>--out</code> files.</td>
+            </tr>
+            <tr>
+              <td class="mono">src/render.rs</td>
+              <td class="mono">843</td>
+              <td>Human-first ANSI terminal renderers for all 5 subcommands with <code>sanitize_terminal()</code> neutralizing C0/C1/CSI/OSC escape injection from untrusted BIP-329 labels and remote backend errors.</td>
+            </tr>
+            <tr>
+              <td class="mono">tests/cli_suite.rs</td>
+              <td class="mono">626</td>
+              <td>End-to-end binary tests exercising compiled <code>pathfinder</code> across offline <code>psbt</code>, <code>plan</code>, <code>audit --hex</code>, <code>trace --bundle</code>, missing-backend guidance, and loopback mock RPC <code>health</code> (including wrong-chain failure) + <code>audit</code>.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 7. CRATE 5: pathfinder-wasm -->
+    <section class="card" id="crate-wasm">
+      <div class="sec-head">
+        <div>
+          <h2>7. Crate: <code>crates/pathfinder-wasm</code> (<code>cdylib</code> + <code>rlib</code>)</h2>
+          <p class="sec-sub">Zero-network, zero-wall-clock WebAssembly bridge exposing <code>pathfinder-core</code> and <code>pathfinder-graph</code> to browser JS/TS and Leptos frontends with strict browser-safe DoS ceilings.</p>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <span class="pill pill-done">SHIPPED</span>
+          <span class="pill">1,832 LOC</span>
+          <span class="pill">8 offline tests</span>
+          <span class="pill pill-purple">native + wasm32</span>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>File</th>
+              <th>LOC</th>
+              <th>Role &amp; Security/Browser Highlights</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="mono">src/lib.rs</td>
+              <td class="mono">28</td>
+              <td>Public facade exporting pure-Rust <code>api</code> (native-testable) and <code>wasm-bindgen</code> JS/TS <code>bindings</code> with <code>#![forbid(unsafe_code)]</code> and <code>secp-lowmemory</code> on <code>wasm32</code>.</td>
+            </tr>
+            <tr>
+              <td class="mono">src/api.rs</td>
+              <td class="mono">1,038</td>
+              <td>Pure-Rust offline bridge: raw/resolved tx audit, Base64/hex/binary PSBT audit with <code>tip_height</code>, BIP-329 parsing, Privacy Islands &amp; consolidation sim, synchronous <code>Waker::noop()</code> bundle tracing with cross-tx prevout &amp; duplicate-txid integrity checks, DOT OOM guards, clamped Boltzmann caps, <code>deny_unknown_fields</code>, and CSV/DOT/Mermaid exports.</td>
+            </tr>
+            <tr>
+              <td class="mono">src/bindings.rs</td>
+              <td class="mono">134</td>
+              <td>15 thin <code>#[wasm_bindgen]</code> entry points returning <code>Result&lt;String, JsError&gt;</code> for standard JS <code>Error</code> exceptions without WASM traps.</td>
+            </tr>
+            <tr>
+              <td class="mono">tests/wasm_suite.rs</td>
+              <td class="mono">632</td>
+              <td>8 deterministic &amp; adversarial tests covering DOT OOM bombs, camelCase unknown-key rejection, forged input metadata, cross-tx prevout contradiction, Signet PSBT <code>tip_height</code>, inferred bundle network/tip, BOM handling, and byte limits.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 8. CRATE 6: pathfinder-server -->
+    <section class="card" id="crate-server">
+      <div class="sec-head">
+        <div>
+          <h2>8. Crate: <code>crates/pathfinder-server</code> (Library + Binary + Embedded Web UI)</h2>
+          <p class="sec-sub">Sovereign-first local/node Axum HTTP, Server-Sent Events (SSE), and embedded zero-CDN Observatory Web UI daemon uniting <code>pathfinder-core</code>, <code>pathfinder-graph</code>, and <code>pathfinder-net</code> in online node, <code>--public-mode</code>, or pure offline mode.</p>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <span class="pill pill-done">SHIPPED</span>
+          <span class="pill">5,267 Rust + 4,371 UI LOC</span>
+          <span class="pill">12 tests</span>
+          <span class="pill pill-blue">native Tokio / Axum / Vanilla ESM</span>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>File</th>
+              <th>LOC</th>
+              <th>Role &amp; Security/Concurrency Highlights</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="mono">src/main.rs</td>
+              <td class="mono">110</td>
+              <td>CLI entry point enforcing <code>--allow-non-loopback</code> bind safety, sanitized stderr reporting, honest auth + <code>public-mode</code> logging, and graceful <code>SIGINT</code>/<code>SIGTERM</code> shutdown.</td>
+            </tr>
+            <tr>
+              <td class="mono">src/config.rs</td>
+              <td class="mono">451</td>
+              <td>Clap CLI/<code>PATHFINDER_*</code> env parser, <code>--public-mode</code> posture toggle, empty env normalization, fail-fast <code>--allowed-origin</code> validation (rejects <code>*</code>), strict visible-ASCII Bearer token validation, and server DoS ceilings.</td>
+            </tr>
+            <tr>
+              <td class="mono">src/security.rs</td>
+              <td class="mono">534</td>
+              <td>Axum middleware enforcing anti-DNS-rebinding <code>Host</code>+URI authority matching, exact-allowlist route-scoped CSP (strict <code>script-src 'self'; style-src 'self'; object-src 'none'</code> on UI assets vs <code>default-src 'none'</code> on <code>/api/v1/*</code>), canonical <code>Origin</code> + <code>Sec-Fetch-Site: cross-site</code> CSRF blocking, SHA-256 <code>black_box</code> constant-time Bearer auth, and <code>no-cache, no-store</code> + <code>X-Accel-Buffering: no</code> SSE headers.</td>
+            </tr>
+            <tr>
+              <td class="mono">src/backend.rs</td>
+              <td class="mono">730</td>
+              <td>Sovereign backend factory using <code>pathfinder_net::parse_url_host</code> (zero backslash differential), <code>SharedDataSource</code> pool sharing, LAN-bypassing SOCKS5, concurrent <code>tokio::join!</code> composite health probing with 2s coalescing TTL, and Core <code>verify_network()</code>.</td>
+            </tr>
+            <tr>
+              <td class="mono">src/routes.rs</td>
+              <td class="mono">1,585</td>
+              <td><code>/api/v1/{health,audit,psbt,plan,trace,trace/stream}</code> with <code>ValidatedJson</code> + JSON <code>404</code>/<code>405</code> fallbacks, strict non-simple <code>Content-Type</code> on binary/JSON PSBTs, <code>--public-mode</code> guards (disables PSBT/Plan/BIP-329 uploads with <code>403</code>, enforces <code>public_safe()</code> trace &amp; SSR Boltzmann caps), <code>spawn_blocking</code> CPU isolation, and <code>tokio::select!</code> SSE disconnect abort.</td>
+            </tr>
+            <tr>
+              <td class="mono">src/ui.rs &amp; error.rs &amp; state.rs</td>
+              <td class="mono">370</td>
+              <td>Embedded static UI router + exact 9-path allowlist (<code>include_str!</code>), structured <code>ErrorEnvelope</code> delegating to <code>pathfinder_net::redact_embedded_urls</code>, and bounded <code>trace_semaphore</code> / <code>audit_semaphore</code> state.</td>
+            </tr>
+            <tr>
+              <td class="mono">ui/{index.html,styles.css,*.js}</td>
+              <td class="mono">4,371</td>
+              <td>Zero-CDN full-screen (<code>100dvh</code>) Observatory Web UI: layered pan/zoom SVG UTXO Trace Graph, live SSE wave HUD + Cancel, opt-in sovereign <strong>Watch</strong> frontier polling (15s/30s/60s, visibility-aware, diff pulse + toasts), peel-chain collapse &amp; cluster overlays, 3-layer Audit + cross-highlighted I/O Flow SVG &amp; Boltzmann matrix, offline binary <code>.psbt</code> drag-and-drop checker, BIP-329 Privacy Islands simulator, consensus-verified 1-click demos, restrained 90% monochrome + 4-accent theme (dark/light), zero <code>innerHTML</code> / inline styles.</td>
+            </tr>
+            <tr>
+              <td class="mono">tests/server_suite.rs</td>
+              <td class="mono">1,452</td>
+              <td>12 unit &amp; integration tests covering embedded UI CSP/auth scoping, <code>--public-mode</code> (403 on PSBT/Plan/BIP-329 + trace cap clamping), end-to-end validation of all 4 embedded demo fixtures, DNS-rebinding/CSRF/Bearer/415/404/405 guards, backslash URL differentials, wrong-chain RPC <code>503</code>, binary PSBT query params, and live SSE disconnect cancellation.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 9. CONSUMERS & PACKAGING -->
+    <section class="card" id="consumers">
+      <div class="sec-head">
+        <div>
+          <h2>9. Deployment Targets &amp; Downstream Integrators</h2>
+          <p class="sec-sub">All 6 core Rust workspace crates and the embedded zero-CDN Observatory Web UI are shipped — ready for Start9/Umbrel packaging and <code>pathfinder.wehodlbtc.com</code> / <code>wehodlbtc.com</code> deployment.</p>
+        </div>
+        <span class="pill pill-next">NEXT: Start9/Umbrel Packaging &amp; wehodlbtc.com Deploy</span>
+      </div>
+
+      <div class="grid-3">
+        <div class="box">
+          <div class="box-title">We Hodl BTC (<code>wehodlbtc.com</code>)</div>
+          <ul class="clean muted">
+            <li><strong>One-way dep:</strong> <code>we_hodl_btc</code> -&gt; pinned <code>pathfinder-core</code> (never reverse; zero <code>pathfinder-net</code>).</li>
+            <li><strong>SSR:</strong> TX Anatomy "Privacy &amp; Entropy" tab via existing Core <code>txindex=1</code> RPC + <code>BoltzmannConfig::ssr_safe()</code>.</li>
+            <li><strong>WASM Hydrate:</strong> <code>/observatory/privacy-lab</code> for 100% offline PSBT checks, BIP-329 consolidation, and 6 teaching case studies.</li>
+            <li>Fits comfortably inside the 2 vCPU / 4 GB RAM droplet budget with zero Fulcrum SSD cost.</li>
+          </ul>
+        </div>
+
+        <div class="box">
+          <div class="box-title">Start9 (StartOS) &amp; Umbrel</div>
+          <ul class="clean muted">
+            <li>Ships one static <code>pathfinder-server</code> container configured strictly via env vars (<code>PATHFINDER_RPC_*</code>, <code>PATHFINDER_ELECTRUM_*</code>, <code>PATHFINDER_SOVEREIGN_MODE</code>).</li>
+            <li><strong>Umbrel:</strong> <code>umbrel-app.yml</code> + <code>docker-compose.yml</code> wired to standard <code>APP_BITCOIN_*</code> / <code>APP_ELECTRS_*</code> env vars.</li>
+            <li><strong>Start9:</strong> Wraps the same image + <code>/api/v1/health</code> check for StartOS Tor v3 <code>.onion</code> &amp; LAN <code>.local</code> HTTPS.</li>
+          </ul>
+        </div>
+
+        <div class="box">
+          <div class="box-title">External Developers (MIT)</div>
+          <ul class="clean muted">
+            <li><strong>Rust wallets (BDK/LDK):</strong> Embed <code>pathfinder-core</code> directly for pre-sign PSBT safety &amp; privacy alerts.</li>
+            <li><strong>Rust backend tools:</strong> Reuse <code>pathfinder-net</code> for Core/Electrum/Esplora/Composite/Cache out of the box.</li>
+            <li><strong>JS/TS web/Electron wallets:</strong> Drop in <code>pathfinder-wasm</code> or consume <code>schema_version = 1</code> JSON/CSV/DOT from CLI/HTTP.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- 10. 3-TIER PRIVACY MODEL -->
+    <section class="card" id="privacy-model">
+      <div class="sec-head">
+        <div>
+          <h2>10. 3-Tier Zero-Theater Privacy Model</h2>
+          <p class="sec-sub">Match where computation executes to the sensitivity of the user's data instead of making unverifiable server promises.</p>
+        </div>
+      </div>
+
+      <div class="grid-3">
+        <div class="box" style="border-color:var(--green);">
+          <div class="box-title">Tier 1: Zero-Trust Offline <span class="pill pill-done">0 BYTES</span></div>
+          <p class="muted"><code>pathfinder-core</code> compiled to WASM or local CLI offline mode. Personal PSBTs, raw TX hex, and BIP-329 wallet labels never leave the user's device. Verifiable in DevTools or airplane mode.</p>
+        </div>
+        <div class="box" style="border-color:var(--accent);">
+          <div class="box-title">Tier 2: Sovereign Local <span class="pill pill-next">OWN NODE</span></div>
+          <p class="muted"><code>pathfinder-cli</code> or <code>pathfinder-server</code> on desktop, Start9, or Umbrel talking to your own <code>bitcoind</code> + <code>electrs</code>/<code>fulcrum</code> over LAN or Tor <code>.onion</code>. Full forward + backward tracing, zero third-party exposure.</p>
+        </div>
+        <div class="box" style="border-color:var(--blue);">
+          <div class="box-title">Tier 3: Public Web + .onion <span class="pill pill-blue">ZERO LOGS</span></div>
+          <p class="muted"><code>wehodlbtc.com</code> for public transactions, education, and bounded backward traces via own Core node. Hard rules: no xpub uploads, no scraped Chainalysis/Arkham labels, no IP/txid logs, strict anti-DoS caps.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 11. INVARIANTS & CI GATES -->
+    <section class="card" id="invariants">
+      <div class="sec-head">
+        <div>
+          <h2>11. Non-Negotiable Engineering Invariants &amp; CI Gates</h2>
+          <p class="sec-sub">Every crate in the workspace is held to the exact same Rust &amp; Bitcoin craft standards.</p>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="box">
+          <div class="box-title">Permanent Design Invariants</div>
+          <ul class="clean muted">
+            <li><strong>No opaque 0-100 scores:</strong> Explicit <code>Confidence</code>, caveats, and falsifiable evidence only.</li>
+            <li><strong>Blind adversary vs PSBT truth separated:</strong> Local BIP-32 change hints never contaminate on-chain <code>change_analysis</code>.</li>
+            <li><strong>Honest Privacy Islands:</strong> Never merge by free-text labels or CoinJoin txids; always flag <code>coinjoin + coinjoin</code> crossings.</li>
+            <li><strong>Swappable backends &amp; decorator caching:</strong> Never bake caches into clients; never panic with <code>todo!()</code>.</li>
+            <li><strong>Zero unsafe, zero library panics, exact integer math:</strong> Enforced by workspace lints and adversarial tests.</li>
+          </ul>
+        </div>
+        <div class="box">
+          <div class="box-title">CI Verification Gates (<code>.github/workflows/ci.yml</code>)</div>
+          <pre>cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo check -p pathfinder-net --no-default-features
+cargo check -p pathfinder-net --no-default-features --features tls
+cargo check -p pathfinder-net --no-default-features --features socks
+cargo clippy -p pathfinder-core --target wasm32-unknown-unknown -- -D warnings
+cargo clippy -p pathfinder-graph --target wasm32-unknown-unknown -- -D warnings
+cargo clippy -p pathfinder-wasm --target wasm32-unknown-unknown -- -D warnings
+cargo build -p pathfinder-core --target wasm32-unknown-unknown
+cargo build -p pathfinder-graph --target wasm32-unknown-unknown
+cargo build -p pathfinder-wasm --target wasm32-unknown-unknown
+RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
+cargo test --workspace</pre>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script>
+  function showFlow(id, btn) {
+    document.querySelectorAll('.flow-panel').forEach(p => p.classList.remove('active'));
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+    const panel = document.getElementById('flow-' + id);
+    if (panel) panel.classList.add('active');
+    if (btn) btn.classList.add('active');
+  }
+</script>
+</body>
+</html>
